@@ -3,6 +3,7 @@
 // searches the guess. Tab or → takes the guess into the box; Esc drops it and searches the typed text.
 import * as api from './api.js';
 import { esc, authorLine, bookCoverUrl } from './ui.js';
+import { POPULAR } from './popular.js';
 
 const MIN_CHARS = 2;
 const MAX_ITEMS = 6;
@@ -23,11 +24,11 @@ function stateOf(form) {
 }
 
 // Books the site already knows: quick, and still useful when Open Library is down.
-function localMatches(text) {
+function localMatches(text, books = localBooks()) {
   const want = words(text);
   if (!want.length) return [];
   const seen = new Set();
-  return localBooks()
+  return books
     .filter((b) => b?.key && (seen.has(b.key) ? false : seen.add(b.key)))
     .filter((b) => {
       const have = words(`${b.title} ${(b.authors || []).join(' ')}`);
@@ -114,7 +115,9 @@ function update(form) {
     return;
   }
   const local = localMatches(text);
-  st.items = merge(text, local, remoteCache.get(key) || []);
+  // The built-in list of well-known books goes last, so Open Library's copies (with covers) win.
+  const popular = localMatches(text, POPULAR);
+  st.items = merge(text, local, remoteCache.get(key) || [], popular);
   paint(form);
   if (remoteCache.has(key) || Date.now() < remoteDownUntil) return;
 
@@ -124,7 +127,7 @@ function update(form) {
       const books = await api.suggestTitles(text, { signal: st.abort.signal });
       remoteCache.set(key, books);
       if (req !== st.req) return; // they've typed more since
-      st.items = merge(text, local, books);
+      st.items = merge(text, local, books, popular);
       paint(form);
     } catch (err) {
       if (err.name !== 'AbortError') remoteDownUntil = Date.now() + BACKOFF_MS;
