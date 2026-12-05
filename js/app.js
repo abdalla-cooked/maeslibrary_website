@@ -392,6 +392,10 @@ function profileHeadHTML(editing) {
     ? `<form class="profile-form" data-form="profile">
         <label class="field">Name <input name="name" value="${esc(p.name)}" maxlength="40" required></label>
         <label class="field">Bio <textarea name="bio" maxlength="300" placeholder="A line or two about what you love to read">${esc(p.bio)}</textarea></label>
+        <div class="photo-actions">
+          <label class="btn ghost" style="cursor:pointer">${p.photo ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" data-action="upload-avatar" hidden></label>
+          ${p.photo ? '<button class="btn ghost" type="button" data-action="remove-avatar">Remove photo</button>' : ''}
+        </div>
         <div class="form-actions">
           <button class="btn primary" type="submit">Save profile</button>
           <button class="btn ghost" type="button" data-action="cancel-profile">Cancel</button>
@@ -410,7 +414,12 @@ function profileHeadHTML(editing) {
         <div class="stat"><b>${s.thisYear}</b><span>This year</span></div>
         <div class="stat"><b>${s.reviews}</b><span>Reviews</span></div>
       </div>`;
-  return `<div class="avatar" aria-hidden="true">${esc(initial)}</div>${body}`;
+  const face = p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(initial);
+  return `<label class="avatar${p.photo ? ' has-photo' : ''}" title="Change profile picture">
+      ${face}
+      <span class="avatar-edit" aria-hidden="true">${ICON.camera}</span>
+      <input type="file" accept="image/*" data-action="upload-avatar" aria-label="Change profile picture" hidden>
+    </label>${body}`;
 }
 
 // Sets which age band "Picked for you" draws from. Saved on change, no need to press Edit.
@@ -570,6 +579,31 @@ async function shrinkImage(file) {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
+// Profile pictures: centre-cropped to a square and kept small so they fit in localStorage.
+async function squareImage(file, size = 320) {
+  if (!file.type.startsWith('image/')) throw new Error('not an image');
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const out = Math.min(size, side);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = out;
+  canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, out, out);
+  bitmap.close?.();
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+// Redraw only the avatar (and the photo buttons when editing) so a half-typed name or bio isn't lost.
+function refreshAvatar() {
+  const head = app.querySelector('.profile-head');
+  if (!head) return;
+  const editing = !!head.querySelector('.profile-form');
+  const tmp = document.createElement('div');
+  tmp.innerHTML = profileHeadHTML(editing);
+  head.querySelector('.avatar').replaceWith(tmp.querySelector('.avatar'));
+  const photo = head.querySelector('.photo-actions');
+  if (photo) photo.replaceWith(tmp.querySelector('.photo-actions'));
+}
+
 let toastTimer;
 function toast(message) {
   const el = document.getElementById('toast');
@@ -673,6 +707,11 @@ function handleAction(action, el) {
     case 'reset-cover': applyCover(key, null, 'Back to the original cover'); break;
     case 'edit-profile': viewProfile(route().params.get('tab') || 'read', { editing: true }); break;
     case 'cancel-profile': render({ keepScroll: true }); break;
+    case 'remove-avatar':
+      store.setProfile({ photo: '' });
+      refreshAvatar();
+      toast('Profile picture removed');
+      break;
     case 'export': {
       const blob = new Blob([store.exportJSON()], { type: 'application/json' });
       const a = document.createElement('a');
@@ -711,6 +750,18 @@ document.addEventListener('change', async (ev) => {
   if (input.dataset?.action === 'set-age') {
     store.setProfile({ ageBand: input.value });
     toast(`Picks will now suit ages ${AGES.find((a) => a.id === input.value).label}`);
+    return;
+  }
+  if (input.dataset?.action === 'upload-avatar' && input.files?.[0]) {
+    try {
+      const photo = await squareImage(input.files[0]);
+      toast(store.setProfile({ photo }) ? 'Profile picture updated' : "Couldn't save that picture. Try a smaller one.");
+      refreshAvatar();
+    } catch {
+      toast("Couldn't read that picture. Try a JPG or PNG.");
+    } finally {
+      input.value = '';
+    }
     return;
   }
   if (input.dataset?.action === 'upload-cover' && input.files?.[0]) {

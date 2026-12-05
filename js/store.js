@@ -1,6 +1,6 @@
 // Everything the reader saves lives in this browser's localStorage.
 // Shape:
-//   profile: { name, bio }
+//   profile: { name, bio, ageBand, photo (square JPEG dataURL) }
 //   books:   { [workKey]: { key, title, authors, year, coverId } }
 //   entries: { [workKey]: { read, liked, listed, rating (0-5, halves), review, dateRead, updatedAt } }
 //   top5:    [workKey, ...] (at most 5, in order)
@@ -64,9 +64,13 @@ function remember(book) {
 // ---------- profile ----------
 export const profile = () => state.profile;
 
+// Returns false (and keeps the old profile) if the browser couldn't save it, e.g. a photo too big for storage.
 export function setProfile(patch) {
-  state.profile = { ...state.profile, ...patch };
-  persist();
+  const prev = state.profile;
+  state.profile = { ...prev, ...patch };
+  if (persist()) return true;
+  state.profile = prev;
+  return false;
 }
 
 // ---------- books and entries ----------
