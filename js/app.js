@@ -126,7 +126,7 @@ async function loadPicks(token, exclude) {
       ? books.map((b) => cardHTML(b, store.entry(b.key))).join('')
       : `<p class="empty">No new suggestions right now. Try liking or rating a few more books.</p>`;
     if (books.length && because.length) {
-      document.getElementById('picks-because').textContent = `Because you enjoyed ${because.join(', ')}`;
+      document.getElementById('picks-because').textContent = `Because you enjoyed ${because.join(', ')} · picked for ages 12+`;
     }
   } catch {
     if (token === renderToken) grid.innerHTML = `<p class="empty">Couldn't load suggestions just now. Refresh to try again.</p>`;
