@@ -51,14 +51,21 @@ export async function searchBooks(query, { limit = 30, signal } = {}) {
 // With `kidSafe`, only books Open Library files under juvenile fiction are returned,
 // and each book carries its `subjects` (to screen out mature content) and `languages`.
 // `q` narrows a kid-safe search further, e.g. to an age band (defaults to all juvenile fiction).
-export async function discover(params, { limit = 20, kidSafe = false, q = 'subject_key:juvenile_fiction' } = {}) {
-  const fields = kidSafe ? `${SEARCH_FIELDS},subject,language` : SEARCH_FIELDS;
-  const qs = new URLSearchParams({ ...params, fields, limit: String(limit), sort: 'readinglog' });
+// `sort` is Open Library's sort order: 'readinglog' (most shelved) or 'rating' (highest rated).
+// With `ratings`, each book also carries its reader rating (`rating`, out of 5) and `ratingCount`.
+export async function discover(params, { limit = 20, kidSafe = false, q = 'subject_key:juvenile_fiction', sort = 'readinglog', ratings = false } = {}) {
+  let fields = kidSafe ? `${SEARCH_FIELDS},subject,language` : SEARCH_FIELDS;
+  if (ratings) fields += ',ratings_average,ratings_count';
+  const qs = new URLSearchParams({ ...params, fields, limit: String(limit), sort });
   if (kidSafe) qs.set('q', q);
   const data = await getJSON(`${OL}/search.json?${qs}`);
   return (data.docs || [])
     .filter((d) => d.key?.startsWith('/works/') && d.cover_i)
-    .map((d) => (kidSafe ? { ...toBook(d), subjects: d.subject || [], languages: d.language || [] } : toBook(d)));
+    .map((d) => {
+      const book = kidSafe ? { ...toBook(d), subjects: d.subject || [], languages: d.language || [] } : toBook(d);
+      if (ratings) Object.assign(book, { rating: d.ratings_average || 0, ratingCount: d.ratings_count || 0 });
+      return book;
+    });
 }
 
 // Find one specific book by title and author, preferring an edition with a cover.

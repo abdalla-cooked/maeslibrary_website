@@ -4,7 +4,7 @@ import {
   esc, ICON, authorLine, formatDate, coverHTML, starsHTML, paintStars, ratingText,
   statusButtons, cardHTML, cardPanelInner, skeletons,
 } from './ui.js';
-import { picks, hasTaste, genresFor, savedGenre, saveGenre, AGES, readerAge } from './recommend.js';
+import { picks, topRated, hasTaste, genresFor, savedGenre, saveGenre, AGES, readerAge } from './recommend.js';
 
 const app = document.getElementById('app');
 const bookCache = new Map(); // book details seen this visit, by work key
@@ -12,6 +12,7 @@ const workCache = new Map(); // full Open Library work records, by work key
 let renderToken = 0;
 let searchAbort = null;
 
+// Shown on "Suggested" only when this week's top-rated books can't be loaded.
 const SUGGESTED = [
   { title: "A Midsummer Night's Dream", author: 'William Shakespeare' },
   { title: 'The Maker of Swans', author: "Paraic O'Donnell" },
@@ -114,7 +115,16 @@ async function loadList(list, storageKey) {
   if (books.length === list.length) localStorage.setItem(storageKey, JSON.stringify(books));
   return cache(books);
 }
-const loadSuggested = () => loadList(SUGGESTED, SUGGESTED_KEY);
+// This week's top-rated books for the reader's age band, or the fixed list if the catalog
+// can't supply enough of them. Returns { books, age } (age is null for the fixed list).
+const MIN_SUGGESTED = 3;
+async function loadSuggested() {
+  try {
+    const { books, age } = await topRated();
+    if (books.length >= MIN_SUGGESTED) return { books: cache(books), age };
+  } catch { /* fall back below */ }
+  return { books: await loadList(SUGGESTED, SUGGESTED_KEY), age: null };
+}
 const loadJenna = () => loadList(JENNA, JENNA_KEY);
 
 function viewHome(token) {
@@ -133,6 +143,7 @@ function viewHome(token) {
     ${searchBar()}
     <section class="shelf">
       <h2 class="shelf-title">Suggested</h2>
+      <p class="shelf-sub" id="suggested-sub"></p>
       <div class="card-row" id="suggested">${skeletons(6)}</div>
     </section>
     <section class="shelf">
@@ -160,7 +171,13 @@ function viewHome(token) {
     return books;
   };
   // Each shelf fills as soon as it's ready; "Picked for you" waits for both so it doesn't repeat their books.
-  Promise.all([loadSuggested().then(fill('suggested')), loadJenna().then(fill('jenna'))]).then(([suggested, jenna]) => {
+  const suggestedShelf = loadSuggested().then(({ books, age }) => {
+    if (token === renderToken && age) {
+      document.getElementById('suggested-sub').textContent = `Top-rated for ages ${age.label} · new picks every Monday`;
+    }
+    return fill('suggested')(books);
+  });
+  Promise.all([suggestedShelf, loadJenna().then(fill('jenna'))]).then(([suggested, jenna]) => {
     if (token === renderToken && hasTaste()) loadPicks(token, [...suggested, ...jenna].map((b) => b.key));
   });
 }

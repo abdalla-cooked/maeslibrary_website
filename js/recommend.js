@@ -25,6 +25,10 @@ const ADULT_TITLES = new Set(['The Catcher in the Rye', 'A Court of Thorns and R
 const TEEN_THEMES = /(^|\W)(young adult|teen\w*|dating|romance|love stories|first loves?|suicide|self-harm|drugs?|drug abuse|alcohol\w*)(?=\W|$)/i;
 // Explicit content, still left out for 16–20.
 const EXPLICIT = /(^|\W)(sexual content|erotica?|erotic\w*|rape|pornograph\w*|dark romance)(?=\W|$)/i;
+// Frightening or violent themes kept away from the youngest bands (0–8), on top of their limit.
+// Short books such as Poe's "The Tell-Tale Heart" otherwise slip into the picture-book page range.
+// Ghosts stay allowed so the "Spooky" genre isn't empty for them.
+const YOUNG_AVOID = /(^|\W)(horror\w*|terror\w*|murder\w*|homicide|crimes?|criminals?|vampires?|violence|violent|wars?|killings?|serial killers?)(?=\W|$)/i;
 
 const tagged = (book, re) => (book.subjects || []).some((s) => re.test(s));
 const pg13 = (book) =>
@@ -37,6 +41,8 @@ const LIMITS = {
   older: (book) => !tagged(book, EXPLICIT),
   adult: () => true,
 };
+// The full content check for a reader's band: its limit, plus YOUNG_AVOID for the young bands.
+const allowedFor = (age) => (book) => LIMITS[age.limit](book) && !(age.young && tagged(book, YOUNG_AVOID));
 
 // Readable for her: skip books with no English edition (Open Library lists every edition's language).
 const inEnglish = (book) => !book.languages?.length || book.languages.includes('eng');
@@ -47,10 +53,11 @@ const inEnglish = (book) => !book.languages?.length || book.languages.includes('
 // middle grade longer still. `fallback` tops up the shelf when the reader's own subjects run dry.
 const KIDS_FALLBACK = { subject: 'Juvenile fiction' };
 export const AGES = [
-  { id: '0-4', label: '0–4', limit: 'child', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[1 TO 36]' },
-  { id: '4-8', label: '4–8', limit: 'child', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[37 TO 128]' },
+  { id: '0-4', label: '0–4', limit: 'child', young: true, fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[1 TO 36]' },
+  { id: '4-8', label: '4–8', limit: 'child', young: true, fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[37 TO 128]' },
   { id: '8-12', label: '8–12', limit: 'child', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[100 TO 400] -subject_key:young_adult_fiction' },
-  { id: '12-16', label: '12–16', limit: 'teen', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction' },
+  // `topQ` narrows the top-rated "Suggested" search: rated lists of all juvenile fiction are led by picture books.
+  { id: '12-16', label: '12–16', limit: 'teen', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction', topQ: 'subject_key:juvenile_fiction number_of_pages_median:[150 TO *]' },
   { id: '16-20', label: '16–20', limit: 'older', fallback: { subject: 'Young adult fiction' }, q: 'subject_key:young_adult_fiction' },
   { id: '20+', label: '20+', limit: 'adult', fallback: { subject: 'Fiction' }, q: 'subject_key:fiction -subject_key:juvenile_fiction' },
 ];
@@ -192,7 +199,7 @@ export async function picks({ exclude = [], refresh = false, genre: genreId = ''
   // Skip anything the reader already has, duplicate editions of the same title, and anything over the reader's limit.
   const known = new Set([...exclude, ...store.all().map((x) => x.book.key), ...store.top5().map((b) => b.key)]);
   const knownTitles = new Set([...store.all().map((x) => normTitle(x.book.title)), ...store.top5().map((b) => normTitle(b.title))]);
-  const allowed = LIMITS[age.limit];
+  const allowed = allowedFor(age);
 
   // Fetches queries for one band and scores the results into `pool`.
   let reached = false; // stays false if every lookup failed (catalog down or offline)
@@ -285,4 +292,85 @@ export async function picks({ exclude = [], refresh = false, genre: genreId = ''
   const result = { sig, at: Date.now(), books, shown, because: top.slice(0, 3).map((s) => s.book.title) };
   if (books.length) localStorage.setItem(key, JSON.stringify(result));
   return { ...result, age };
+}
+
+// ---------- "Suggested": this week's top-rated books for the reader's age band ----------
+// "Top rated" means Open Library's reader ratings (Goodreads has no public API). The best-rated
+// books in the band form a pool; each week shows the next six, so the shelf changes every Monday.
+const SUGGESTED_PREFIX = 'maeslibrary.suggested.v2';
+// Open Library sometimes files a book under its original-language title ("Le petit prince",
+// "Der Regenbogenfisch") even when it has English editions; leave those off this shelf.
+// A title with any of these common French/German/Italian/Spanish/Dutch words is taken as foreign.
+const FOREIGN_TITLE = /(^|[\s'’])(le|la|les|des|du|une|et|est|der|das|ein|eine|und|mit|il|di|del|della|nella|nel|gli|che|è|giù|el|los|las|het|een)(?=[\s,!?.]|$)|^l['’]/i;
+const SUGGESTED_COUNT = 6;
+const TOP_POOL = 60; // how many of the band's best-rated books to rotate through
+const MIN_RATINGS = 20; // ignore books rated by only a handful of readers
+const FIRST_MONDAY = Date.UTC(2024, 0, 1); // 1 Jan 2024 was a Monday; weeks are counted from it
+
+// Whole weeks since FIRST_MONDAY, in local time, so the shelf turns over at midnight on Monday.
+// Counting calendar days (via UTC) keeps clock changes from shifting the boundary by an hour.
+export function weekIndex(now = new Date()) {
+  const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - FIRST_MONDAY) / 86400000);
+  return Math.floor(days / 7);
+}
+
+// Returns { books, age, week }. Books are this week's six from the band's top-rated pool,
+// skipping anything already in the reader's library (or in `exclude`).
+export async function topRated({ exclude = [] } = {}) {
+  const age = readerAge();
+  const week = weekIndex();
+  const bandPrefix = `${SUGGESTED_PREFIX}.${age.id}.`;
+  const key = `${bandPrefix}${week}`;
+  const read = (k) => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(k) || 'null');
+      return Array.isArray(cached) && cached.length ? cached : null;
+    } catch { return null; }
+  };
+  const cached = read(key);
+  if (cached) return { books: cached, age, week };
+  // This band's previous week, kept until the new week loads: if the catalog can't be reached,
+  // last week's books (still right for the age) are better than the fixed fallback list.
+  const lastWeek = Object.keys(localStorage).filter((k) => k.startsWith(bandPrefix) && k !== key);
+
+  let docs;
+  try {
+    docs = await api.discover({}, {
+      limit: TOP_POOL,
+      kidSafe: true,
+      q: `${age.topQ || age.q} ratings_count:[${MIN_RATINGS} TO *]`,
+      sort: 'rating',
+      ratings: true,
+    });
+  } catch (err) {
+    const stale = lastWeek.map(read).find(Boolean);
+    if (stale) return { books: stale, age, week };
+    throw err;
+  }
+  const known = new Set([...exclude, ...store.all().map((x) => x.book.key), ...store.top5().map((b) => b.key)]);
+  const knownTitles = new Set([...store.all().map((x) => normTitle(x.book.title)), ...store.top5().map((b) => normTitle(b.title))]);
+  const allowed = allowedFor(age);
+  const titles = new Set();
+  const pool = [];
+  docs.forEach((book) => {
+    const title = normTitle(book.title);
+    if (known.has(book.key) || knownTitles.has(title) || titles.has(title)) return;
+    if (!latinTitle(book.title) || FOREIGN_TITLE.test(book.title) || !inEnglish(book) || !allowed(book)) return;
+    titles.add(title);
+    const { subjects, languages, ...plain } = book; // only needed for the checks above
+    pool.push(plain);
+  });
+
+  // This week's slice, wrapping round to the top of the pool when it runs out.
+  const start = pool.length ? (week * SUGGESTED_COUNT) % pool.length : 0;
+  const books = [];
+  for (let i = 0; i < Math.min(SUGGESTED_COUNT, pool.length); i++) books.push(pool[(start + i) % pool.length]);
+
+  if (books.length) {
+    // Each band keeps only its newest week. Other bands' entries are left alone,
+    // so switching the profile age back and forth doesn't refetch.
+    lastWeek.forEach((k) => localStorage.removeItem(k));
+    localStorage.setItem(key, JSON.stringify(books));
+  }
+  return { books, age, week };
 }

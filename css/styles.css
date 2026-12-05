@@ -760,7 +760,7 @@ body[data-route='home'] .vine { display: none; }
 .chip[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
 @media (max-width: 760px) {
   /* One swipeable line on phones instead of several rows of chips. */
-  .chip-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .chip-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .chip-row::-webkit-scrollbar { display: none; }
   .chip { flex: none; }
 }
