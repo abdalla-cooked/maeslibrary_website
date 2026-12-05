@@ -779,3 +779,173 @@ body[data-route='home'] .vine { display: none; }
   cursor: pointer;
 }
 .age-pick select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+/* ---------- storybook intro: the cover opens like a hardback ---------- */
+.intro { display: none; }
+.intro-show body { overflow: hidden; }
+.intro-show .intro {
+  --w: min(44vw, 50vh, 340px); /* the cover; the open spread is twice this wide */
+  --h: calc(var(--w) * 1.519);
+  --turn: 1.25s;
+  --ease: cubic-bezier(0.645, 0.045, 0.355, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(46, 33, 24, 0.55), rgba(20, 14, 10, 0.92) 75%),
+    #2a1f18 url('../assets/wallpaper.jpg') center / cover no-repeat;
+  transition: opacity 0.8s ease, visibility 0.8s;
+}
+.intro-stage { display: grid; justify-items: center; gap: 26px; }
+
+.intro-book {
+  position: relative;
+  width: var(--w);
+  height: var(--h);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  perspective: calc(var(--w) * 6.5);
+  animation: intro-rise 0.9s var(--ease) backwards;
+  transition: transform var(--turn) var(--ease);
+}
+.intro-book:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 10px; border-radius: 6px; }
+
+/* The title page waiting under the cover. */
+.intro-page {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  border-radius: 3px 10px 10px 3px;
+  background:
+    linear-gradient(90deg, rgba(120, 90, 50, 0.22), rgba(120, 90, 50, 0) 9%),
+    radial-gradient(ellipse at 60% 40%, #fffaf0, #f3e7d3 85%);
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(160, 120, 60, 0.25);
+}
+.intro-page::after { /* the shadow the cover casts as it lifts away */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(40, 25, 10, 0.55), rgba(40, 25, 10, 0) 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+.intro-page-title {
+  font-family: 'Pinyon Script', 'Snell Roundhand', cursive;
+  font-size: calc(var(--w) * 0.2);
+  line-height: 1.2;
+  padding: 0 0.15em;
+  background: linear-gradient(180deg, #cfa63a, #a67e1a 52%, #7a5a0c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  opacity: 0;
+}
+.intro-page-rule {
+  width: 46%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #b8901f, transparent);
+  opacity: 0;
+}
+
+/* The hard cover, hinged on its left edge. */
+.intro-cover {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform 0.6s var(--ease);
+}
+.intro-cover-front,
+.intro-cover-back {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 3px 10px 10px 3px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.intro-cover-front { box-shadow: 0 22px 50px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3); }
+.intro-cover-front img { width: 100%; height: 100%; object-fit: cover; }
+.intro-cover-front::before { /* spine crease and a soft sheen, like a real board */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(60, 35, 15, 0.35), rgba(60, 35, 15, 0) 4%, rgba(255, 255, 255, 0.18) 5.5%, rgba(255, 255, 255, 0) 9%),
+    linear-gradient(115deg, rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0.12) 52%, rgba(255, 255, 255, 0) 64%);
+}
+.intro-cover-front::after,
+.intro-cover-back::after { /* darkens the board as it turns edge-on to the light */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #1a120c;
+  opacity: 0;
+}
+.intro-cover-back { /* the endpaper inside the cover */
+  transform: rotateY(180deg);
+  background:
+    linear-gradient(270deg, rgba(90, 60, 25, 0.3), rgba(90, 60, 25, 0) 9%),
+    repeating-linear-gradient(45deg, rgba(185, 140, 60, 0.07) 0 2px, transparent 2px 14px),
+    repeating-linear-gradient(-45deg, rgba(185, 140, 60, 0.07) 0 2px, transparent 2px 14px),
+    #f1e3cc;
+  box-shadow: inset 0 0 0 calc(var(--w) * 0.045) #f1e3cc, inset 0 0 0 calc(var(--w) * 0.05) rgba(184, 144, 31, 0.55);
+}
+
+.intro-hint {
+  margin: 0;
+  font-family: 'Pinyon Script', 'Snell Roundhand', cursive;
+  font-size: 30px;
+  color: #e9cf86;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+  animation: intro-rise 0.9s 0.25s var(--ease) backwards, intro-breathe 2.6s 1.2s ease-in-out infinite;
+  transition: opacity 0.3s;
+}
+
+/* Hover lifts the cover a little, as if about to open. */
+@media (hover: hover) {
+  .intro-book:hover .intro-cover { transform: rotateY(-12deg); }
+}
+
+/* Opening: the cover swings over and the book slides right so the open spread ends up centred. */
+.intro.is-opening .intro-hint { opacity: 0; animation: none; }
+.intro.is-opening .intro-book { transform: translateX(calc(var(--w) / 2)); cursor: default; }
+.intro.is-opening .intro-cover { transform: rotateY(-180deg); transition: transform var(--turn) var(--ease); }
+.intro.is-opening .intro-cover-front::after { animation: intro-shade-front var(--turn) var(--ease) forwards; }
+.intro.is-opening .intro-cover-back::after { animation: intro-shade-back var(--turn) var(--ease) forwards; }
+.intro.is-opening .intro-page::after { animation: intro-cast var(--turn) var(--ease) forwards; }
+.intro.is-opening .intro-page-title,
+.intro.is-opening .intro-page-rule { animation: intro-ink 0.9s calc(var(--turn) * 0.55) ease forwards; }
+
+/* Leaving: a slow push in towards the page while the whole scene fades into the library. */
+.intro.is-leaving { opacity: 0; visibility: hidden; }
+.intro.is-leaving .intro-stage { transform: scale(1.12); transition: transform 0.9s cubic-bezier(0.4, 0, 0.2, 1); }
+
+@keyframes intro-rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes intro-breathe { 50% { opacity: 0.55; } }
+@keyframes intro-shade-front { 0% { opacity: 0; } 50% { opacity: 0.55; } 100% { opacity: 0.55; } }
+@keyframes intro-shade-back { 0%, 50% { opacity: 0.55; } 100% { opacity: 0; } }
+@keyframes intro-cast { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes intro-ink { to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-book, .intro-hint { animation: none; }
+  .intro-book:hover .intro-cover { transform: none; }
+  .intro.is-opening .intro-book { transform: none; }
+  .intro.is-opening .intro-cover { transform: none; opacity: 0; transition: opacity 0.5s; }
+  .intro.is-opening .intro-cover-front::after,
+  .intro.is-opening .intro-cover-back::after,
+  .intro.is-opening .intro-page::after { animation: none; }
+  .intro.is-opening .intro-page-title,
+  .intro.is-opening .intro-page-rule { animation-delay: 0.2s; }
+  .intro.is-leaving .intro-stage { transform: none; }
+}

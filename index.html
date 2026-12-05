@@ -10,8 +10,30 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pinyon+Script&family=Lora:ital,wght@0,400;0,600;1,400&family=Nunito+Sans:wght@400;600;700;800;900&display=swap">
   <link rel="stylesheet" href="css/styles.css">
+  <link rel="preload" href="assets/intro-cover.jpg" as="image">
+  <!-- The storybook intro plays once per visit (per tab). Decided here so it never flashes on reloads. -->
+  <script>
+    try { if (!sessionStorage.getItem('maeslibrary.opened')) document.documentElement.classList.add('intro-show'); }
+    catch { document.documentElement.classList.add('intro-show'); }
+  </script>
 </head>
 <body>
+  <div class="intro" id="intro" role="dialog" aria-modal="true" aria-label="Welcome to Mae's library">
+    <div class="intro-stage">
+      <button type="button" class="intro-book" aria-label="Open the book to enter Mae's library">
+        <span class="intro-page" aria-hidden="true">
+          <span class="intro-page-title">Mae's library</span>
+          <span class="intro-page-rule"></span>
+        </span>
+        <span class="intro-cover" aria-hidden="true">
+          <span class="intro-cover-front"><img src="assets/intro-cover.jpg" alt="" width="507" height="770"></span>
+          <span class="intro-cover-back"></span>
+        </span>
+      </button>
+      <p class="intro-hint" aria-hidden="true">Tap to open</p>
+    </div>
+  </div>
+
   <div class="vine vine-left" aria-hidden="true"></div>
   <div class="vine vine-right" aria-hidden="true"></div>
 
@@ -26,6 +48,7 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <noscript><p class="noscript">Mae's library needs JavaScript turned on.</p></noscript>
+  <script type="module" src="js/intro.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
