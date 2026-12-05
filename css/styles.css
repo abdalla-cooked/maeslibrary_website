@@ -8,13 +8,15 @@
   --gold-lo: #a97f17;
   --green: #1d8b3c;
   --green-dark: #156b2d;
-  --star: #33c159;
-  --star-empty: #66727f;
-  --heart: #ff8a1c;
-  --list: #5eb3ff;
+  --star: #f2b705;
+  --star-empty: rgba(255, 255, 255, 0.6);
+  --heart: #d9600b;
+  --list: #1f6db5;
+  --read: #156b2d;
 
-  --panel: rgba(46, 56, 70, 0.94);
-  --panel-label: #b7c0cc;
+  --panel: rgba(162, 177, 159, 0.96);
+  --panel-label: #2e3b2c;
+  --panel-hover: #111a10;
 
   --ink: #2c2b27;
   --muted: #6e6b63;
@@ -355,12 +357,12 @@ main { padding: 6px 16px 96px; outline: none; }
   transition: color 0.12s, transform 0.12s;
 }
 .act svg { width: 22px; height: 22px; }
-.act:hover { color: #fff; }
+.act:hover { color: var(--panel-hover); }
 .act:active { transform: scale(0.92); }
-.act:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.act:focus-visible { outline: 2px solid var(--panel-label); outline-offset: 1px; }
 .act .fillable { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .act.is-on .fillable { fill: currentColor; }
-.act-read.is-on { color: var(--star); }
+.act-read.is-on { color: var(--read); }
 .act-like.is-on { color: var(--heart); }
 .act-list.is-on { color: var(--list); }
 .act-label { font-weight: 700; font-size: 10px; color: var(--panel-label); }
@@ -394,7 +396,7 @@ main { padding: 6px 16px 96px; outline: none; }
 @keyframes shimmer { to { background-position: -150% 0; } }
 
 /* ---------- stars ---------- */
-.stars { display: inline-flex; gap: 1px; font-size: 19px; line-height: 1; }
+.stars { display: inline-flex; gap: 1px; font-size: 19px; line-height: 1; filter: drop-shadow(0 0.5px 0.5px rgba(40, 30, 0, 0.45)); }
 .star {
   position: relative;
   display: inline-block;
@@ -406,7 +408,7 @@ main { padding: 6px 16px 96px; outline: none; }
 }
 .star-fill { position: absolute; inset: 0 auto 0 0; background: var(--star); }
 .stars-input { cursor: pointer; border-radius: 4px; padding: 1px 2px; }
-.stars-input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.stars-input:focus-visible { outline: 2px solid var(--panel-label); outline-offset: 2px; }
 .stars.lg { font-size: 30px; gap: 3px; }
 .stars.sm { font-size: 15px; }
 .light .star { background: #d4d9cf; }
@@ -500,16 +502,16 @@ main { padding: 6px 16px 96px; outline: none; }
 .book-actions .rate { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-left: auto; }
 .book-actions .rate .act-label { font-size: 12px; }
 .top5-btn {
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(46, 59, 44, 0.4);
   border-radius: 999px;
   padding: 8px 14px;
-  background: transparent;
-  color: #f4e3b3;
+  background: rgba(255, 255, 255, 0.35);
+  color: var(--panel-label);
   font-weight: 800;
   font-size: 13px;
   cursor: pointer;
 }
-.top5-btn:hover { border-color: var(--gold-hi); }
+.top5-btn:hover { border-color: var(--panel-hover); color: var(--panel-hover); }
 .top5-btn.is-on { background: var(--gold); border-color: var(--gold); color: #fff; }
 
 .log { margin-top: 24px; padding: 20px 22px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
