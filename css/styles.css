@@ -735,3 +735,47 @@ body[data-route='home'] .vine { display: none; }
 @media (max-width: 760px) {
   .search-frame { padding: 90px 0 110px; }
 }
+
+/* ---------- filter chips on "Picked for you" ---------- */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.chip {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #d6d2c8;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--green-dark);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.chip:hover { background: #fff; border-color: var(--green); }
+.chip:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.chip[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+@media (max-width: 760px) {
+  /* One swipeable line on phones instead of several rows of chips. */
+  .chip-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip { flex: none; }
+}
+
+/* ---------- profile: age for recommendations ---------- */
+.profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.age-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.age-pick select {
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid #d2d8cb;
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.age-pick select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }

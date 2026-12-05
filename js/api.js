@@ -50,10 +50,11 @@ export async function searchBooks(query, { limit = 30, signal } = {}) {
 // Popular books matching a subject or author, for the "Picked for you" shelf.
 // With `kidSafe`, only books Open Library files under juvenile fiction are returned,
 // and each book carries its `subjects` (to screen out mature content) and `languages`.
-export async function discover(params, { limit = 20, kidSafe = false } = {}) {
+// `q` narrows a kid-safe search further, e.g. to an age band (defaults to all juvenile fiction).
+export async function discover(params, { limit = 20, kidSafe = false, q = 'subject_key:juvenile_fiction' } = {}) {
   const fields = kidSafe ? `${SEARCH_FIELDS},subject,language` : SEARCH_FIELDS;
   const qs = new URLSearchParams({ ...params, fields, limit: String(limit), sort: 'readinglog' });
-  if (kidSafe) qs.set('q', 'subject_key:juvenile_fiction');
+  if (kidSafe) qs.set('q', q);
   const data = await getJSON(`${OL}/search.json?${qs}`);
   return (data.docs || [])
     .filter((d) => d.key?.startsWith('/works/') && d.cover_i)

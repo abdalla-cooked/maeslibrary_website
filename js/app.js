@@ -4,7 +4,7 @@ import {
   esc, ICON, authorLine, formatDate, coverHTML, starsHTML, paintStars, ratingText,
   statusButtons, cardHTML, cardPanelInner, skeletons,
 } from './ui.js';
-import { picks, hasTaste } from './recommend.js';
+import { picks, hasTaste, genresFor, savedGenre, saveGenre, AGES, readerAge } from './recommend.js';
 
 const app = document.getElementById('app');
 const bookCache = new Map(); // book details seen this visit, by work key
@@ -145,6 +145,7 @@ function viewHome(token) {
         ${hasTaste() ? `<button type="button" class="btn refresh-btn" data-action="refresh-picks" title="Show a different set of picks">${ICON.refresh}<span>New picks</span></button>` : ''}
       </div>
       <p class="shelf-sub" id="picks-because"></p>
+      ${hasTaste() ? genreChips() : ''}
       <div class="card-row" id="picks">${hasTaste() ? skeletons(6) : `<p class="empty">Read, rate or like a few books (or fill your Top 5) and more suggestions picked just for you will show up here.</p>`}</div>
     </section>
     ${recent.length ? shelf('Recently read', recent, '#/profile?tab=read') : ''}
@@ -164,23 +165,42 @@ function viewHome(token) {
   });
 }
 
+// A row of genre chips that narrows "Picked for you". The choice is remembered between visits.
+function genreChips() {
+  const genres = genresFor();
+  const current = currentGenre()?.id || '';
+  const chip = (id, label) =>
+    `<button type="button" class="chip" data-action="pick-genre" data-genre="${id}" aria-pressed="${id === current}">${esc(label)}</button>`;
+  return `<div class="chip-row" role="group" aria-label="Show picks from one genre">${chip('', 'All genres')}${genres.map((g) => chip(g.id, g.label)).join('')}</div>`;
+}
+
+// The saved genre, if the reader's age band allows it (Romance is hidden for under-12s).
+const currentGenre = () => genresFor().find((g) => g.id === savedGenre()) || null;
+
 let picksExclude = []; // the Suggested shelf's books, so a refresh keeps skipping them
+let picksRequest = 0; // only the newest request may fill the shelf (chips can be clicked quickly)
 
 async function loadPicks(token, exclude, { refresh = false } = {}) {
   picksExclude = exclude;
+  const request = ++picksRequest;
+  const genre = currentGenre();
   const grid = document.getElementById('picks');
+  const sub = document.getElementById('picks-because');
+  const current = () => token === renderToken && request === picksRequest;
   try {
-    const { books, because } = await picks({ exclude, refresh });
-    if (token !== renderToken) return;
+    const { books, because, age } = await picks({ exclude, refresh, genre: genre?.id });
+    if (!current()) return;
     cache(books);
     grid.innerHTML = books.length
       ? books.map((b) => cardHTML(b, store.entry(b.key))).join('')
-      : `<p class="empty">No new suggestions right now. Try liking or rating a few more books.</p>`;
-    if (books.length && because.length) {
-      document.getElementById('picks-because').textContent = `Because you enjoyed ${because.join(', ')} · picked for ages 12+`;
-    }
+      : genre
+        ? `<p class="empty">No new ${esc(genre.label.toLowerCase())} picks right now. Try another genre.</p>`
+        : `<p class="empty">No new suggestions right now. Try liking or rating a few more books.</p>`;
+    sub.textContent = !books.length || !because.length ? ''
+      : genre ? `${genre.label} picks, leaning on ${because.join(', ')} · picked for ages ${age.label}`
+      : `Because you enjoyed ${because.join(', ')} · picked for ages ${age.label}`;
   } catch {
-    if (token === renderToken) grid.innerHTML = `<p class="empty">Couldn't load suggestions just now. Refresh to try again.</p>`;
+    if (current()) grid.innerHTML = `<p class="empty">Couldn't load suggestions just now. Refresh to try again.</p>`;
   }
 }
 
@@ -357,7 +377,10 @@ function profileHeadHTML(editing) {
     : `<div class="profile-id">
         <h1 class="profile-name">${esc(p.name || 'Reader')}</h1>
         <p class="profile-bio">${p.bio ? esc(p.bio) : 'No bio yet.'}</p>
-        <button class="btn ghost" type="button" data-action="edit-profile">Edit profile</button>
+        <div class="profile-actions">
+          <button class="btn ghost" type="button" data-action="edit-profile">Edit profile</button>
+          ${ageSelectHTML()}
+        </div>
       </div>
       <div class="stats">
         <div class="stat"><b>${s.read}</b><span>Books read</span></div>
@@ -365,6 +388,14 @@ function profileHeadHTML(editing) {
         <div class="stat"><b>${s.reviews}</b><span>Reviews</span></div>
       </div>`;
   return `<div class="avatar" aria-hidden="true">${esc(initial)}</div>${body}`;
+}
+
+// Sets which age band "Picked for you" draws from. Saved on change, no need to press Edit.
+function ageSelectHTML() {
+  const current = readerAge().id;
+  const options = AGES.map((a) =>
+    `<option value="${esc(a.id)}"${a.id === current ? ' selected' : ''}>Ages ${esc(a.label)}</option>`).join('');
+  return `<label class="age-pick">Age for recommendations <select data-action="set-age">${options}</select></label>`;
 }
 
 function top5HTML() {
@@ -541,6 +572,15 @@ function handleAction(action, el) {
   const book = key && lookup(key);
 
   switch (action) {
+    case 'pick-genre': {
+      const id = el.dataset.genre;
+      if (id === (currentGenre()?.id || '')) return;
+      saveGenre(id);
+      document.querySelectorAll('[data-action="pick-genre"]').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.genre === id)));
+      document.getElementById('picks').innerHTML = skeletons(6);
+      loadPicks(renderToken, picksExclude);
+      break;
+    }
     case 'refresh-picks': {
       if (el.disabled) return;
       el.disabled = true;
@@ -642,9 +682,14 @@ document.addEventListener('click', (ev) => {
   }
 });
 
-// File inputs: an uploaded cover, or a backup to restore.
+// The age select, an uploaded cover, or a backup to restore.
 document.addEventListener('change', async (ev) => {
   const input = ev.target;
+  if (input.dataset?.action === 'set-age') {
+    store.setProfile({ ageBand: input.value });
+    toast(`Picks will now suit ages ${AGES.find((a) => a.id === input.value).label}`);
+    return;
+  }
   if (input.dataset?.action === 'upload-cover' && input.files?.[0]) {
     const key = input.closest('[data-key]').dataset.key;
     try {

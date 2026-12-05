@@ -14,23 +14,84 @@ const latinTitle = (t) => /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]+$/u.test(String(
 
 const normTitle = (t) => String(t || '').toLowerCase().replace(/^(the|a|an) /, '').replace(/[^a-z0-9]/g, '');
 
-// Picks should suit a 12-year-old (roughly PG-13). Open Library has no age ratings, so this is
-// best effort: only juvenile-fiction books are fetched, then anything tagged or known as adult is dropped.
+// Content limits. Open Library has no age ratings, so this is best effort: each age band fetches
+// books meant for that age, then anything tagged or known as too old for the reader is dropped.
+// The READER's band always sets the limit, even for books borrowed from the band above.
 // Not a plain /sex/ test: that would also catch subjects like "Homosexuality".
 const MATURE = /(^|\W)(dating & sex|sexual content|erotica?|rape|pornograph\w*|prostitut\w*|readers \(adult\)|adult fiction|new adult)(?=\W|$)/i;
 const ADULT_AUTHORS = new Set(['sarah j. maas', 'colleen hoover', 'michael crichton', 'stephen king', 'gillian flynn', 'jay anson', 'nelson demille']);
 const ADULT_TITLES = new Set(['The Catcher in the Rye', 'A Court of Thorns and Roses'].map(normTitle));
+// Teen themes that don't belong in picks for under-12s.
+const TEEN_THEMES = /(^|\W)(young adult|teen\w*|dating|romance|love stories|first loves?|suicide|self-harm|drugs?|drug abuse|alcohol\w*)(?=\W|$)/i;
+// Explicit content, still left out for 16–20.
+const EXPLICIT = /(^|\W)(sexual content|erotica?|erotic\w*|rape|pornograph\w*|dark romance)(?=\W|$)/i;
 
-const ageAppropriate = (book) =>
+const tagged = (book, re) => (book.subjects || []).some((s) => re.test(s));
+const pg13 = (book) =>
   !ADULT_TITLES.has(normTitle(book.title)) &&
   !book.authors.some((a) => ADULT_AUTHORS.has(a.toLowerCase())) &&
-  !(book.subjects || []).some((s) => MATURE.test(s));
+  !tagged(book, MATURE);
+const LIMITS = {
+  child: (book) => pg13(book) && !tagged(book, TEEN_THEMES),
+  teen: pg13,
+  older: (book) => !tagged(book, EXPLICIT),
+  adult: () => true,
+};
 
 // Readable for her: skip books with no English edition (Open Library lists every edition's language).
 const inEnglish = (book) => !book.languages?.length || book.languages.includes('eng');
 
-// Used to top up the shelf when the reader's own subjects don't give enough picks.
-const FALLBACK = { subject: 'Juvenile fiction' };
+// Age bands, four years each, set on the profile. Open Library has no age field and its age
+// subjects are unreliable (Harry Potter is tagged "Board books"), so the younger bands go by the
+// median page count of a book's editions: picture books are short, early readers a little longer,
+// middle grade longer still. `fallback` tops up the shelf when the reader's own subjects run dry.
+const KIDS_FALLBACK = { subject: 'Juvenile fiction' };
+export const AGES = [
+  { id: '0-4', label: '0–4', limit: 'child', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[1 TO 36]' },
+  { id: '4-8', label: '4–8', limit: 'child', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[37 TO 128]' },
+  { id: '8-12', label: '8–12', limit: 'child', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction number_of_pages_median:[100 TO 400] -subject_key:young_adult_fiction' },
+  { id: '12-16', label: '12–16', limit: 'teen', fallback: KIDS_FALLBACK, q: 'subject_key:juvenile_fiction' },
+  { id: '16-20', label: '16–20', limit: 'older', fallback: { subject: 'Young adult fiction' }, q: 'subject_key:young_adult_fiction' },
+  { id: '20+', label: '20+', limit: 'adult', fallback: { subject: 'Fiction' }, q: 'subject_key:fiction -subject_key:juvenile_fiction' },
+];
+// Readers who haven't set an age get 12–16, which is how the shelf worked before ages existed.
+export const DEFAULT_AGE = '12-16';
+export const ageById = (id) => AGES.find((a) => a.id === id) || AGES.find((a) => a.id === DEFAULT_AGE);
+export const readerAge = () => ageById(store.profile().ageBand);
+// The bands just below and above, which lend a few picks so each band shades into the next.
+const neighbours = (age) => {
+  const i = AGES.indexOf(age);
+  return [AGES[i - 1], AGES[i + 1]].filter(Boolean);
+};
+const NEAR_PICKS = 3; // of the 12, how many come from the neighbouring bands
+
+// Genres for the chip row. Open Library subjects are noisy, so each genre maps to a few
+// hand-picked subjects that return sensible books.
+export const GENRES = [
+  { id: 'fantasy', label: 'Fantasy', subjects: ['Fantasy', 'Magic'] },
+  { id: 'adventure', label: 'Adventure', subjects: ['Adventure and adventurers', 'Survival'] },
+  { id: 'mystery', label: 'Mystery', subjects: ['Mystery and detective stories'] },
+  { id: 'scifi', label: 'Science fiction', subjects: ['Science fiction', 'Dystopias'] },
+  { id: 'historical', label: 'Historical', subjects: ['Historical fiction'] },
+  { id: 'romance', label: 'Romance', subjects: ['Romance', 'Love'], notFor: 'child' },
+  { id: 'funny', label: 'Funny', subjects: ['Humorous stories'] },
+  { id: 'spooky', label: 'Spooky', subjects: ['Ghosts', 'Horror'] },
+  { id: 'graphic', label: 'Graphic novels', subjects: ['Graphic novels'] },
+  { id: 'animals', label: 'Animals', subjects: ['Animals'] },
+];
+const GENRE_KEY = 'maeslibrary.genre';
+export const genreById = (id) => GENRES.find((g) => g.id === id) || null;
+// The genres offered to this reader (no romance under 12).
+export const genresFor = (age = readerAge()) => GENRES.filter((g) => g.notFor !== age.limit);
+export const savedGenre = () => {
+  const id = localStorage.getItem(GENRE_KEY);
+  return genresFor().some((g) => g.id === id) ? id : '';
+};
+export const saveGenre = (id) => (id ? localStorage.setItem(GENRE_KEY, id) : localStorage.removeItem(GENRE_KEY));
+const inGenre = (genre, book) => {
+  const wanted = new Set(genre.subjects.map((s) => s.toLowerCase()));
+  return (book.subjects || []).some((s) => wanted.has(s.toLowerCase()));
+};
 
 // The books that best describe the reader, strongest signal first.
 function seeds() {
@@ -55,9 +116,14 @@ function seeds() {
 
 export const hasTaste = () => seeds().length > 0;
 
-function readCache(sig) {
+// Each age and genre keeps its own cache, so switching chips back and forth is instant.
+// The default (ages 12–16, all genres) keeps the original key.
+const cacheKey = (age, genre) =>
+  age.id === DEFAULT_AGE && !genre ? CACHE_KEY : `${CACHE_KEY}.${age.id}.${genre?.id || 'all'}`;
+
+function readCache(key, sig) {
   try {
-    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    const c = JSON.parse(localStorage.getItem(key) || 'null');
     if (c && c.sig === sig && Date.now() - c.at < MAX_AGE) return c;
   } catch { /* ignore a broken cache */ }
   return null;
@@ -65,10 +131,10 @@ function readCache(sig) {
 
 // Catalog answers already fetched on this page, so refreshing the shelf doesn't refetch them.
 const fetched = new Map();
-function discoverOnce(params) {
-  const id = JSON.stringify(params);
+function discoverOnce(params, limit, q) {
+  const id = JSON.stringify([params, limit, q]);
   if (!fetched.has(id)) {
-    const p = api.discover(params, { limit: 20, kidSafe: true });
+    const p = api.discover(params, { limit, kidSafe: true, q });
     p.catch(() => fetched.delete(id)); // let a failed request be retried next time
     fetched.set(id, p);
   }
@@ -85,52 +151,86 @@ function getWorkOnce(key) {
 }
 const MAX_SHOWN = 150; // how many past picks a refresh remembers to avoid repeating
 
-// Returns { books, because } where `because` lists the titles the picks are based on.
+// Returns { books, because, age } where `because` lists the titles the picks are based on.
 // With `refresh`, the cache is skipped and a different set is chosen, avoiding books already shown.
-export async function picks({ exclude = [], refresh = false } = {}) {
+// With `genre` (an id from GENRES), only books in that genre are picked, still leaning on the reader's taste.
+// Most picks come from the reader's age band; a few come from the bands either side.
+export async function picks({ exclude = [], refresh = false, genre: genreId = '' } = {}) {
   const top = seeds();
-  if (!top.length) return { books: [], because: [] };
+  const age = readerAge();
+  if (!top.length) return { books: [], because: [], age };
+  const genre = genresFor(age).find((g) => g.id === genreId) || null;
+  const key = cacheKey(age, genre);
   const sig = top.map((s) => `${s.book.key}:${s.score}`).join('|');
   if (!refresh) {
-    const cached = readCache(sig);
-    if (cached) return cached;
+    const cached = readCache(key, sig);
+    if (cached) return { ...cached, age };
   }
   let shown = [];
   if (refresh) {
     try {
-      const prev = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      const prev = JSON.parse(localStorage.getItem(key) || 'null');
       if (prev?.sig === sig) shown = [...(prev.shown || []), ...prev.books.map((b) => b.key)].slice(-MAX_SHOWN);
     } catch { /* ignore a broken cache */ }
   }
 
   // Gather each seed's most specific subjects plus its authors.
   const works = await Promise.allSettled(top.map((s) => getWorkOnce(s.book.key)));
-  const queries = [];
+  const personal = [];
+  const taste = new Set(); // the reader's specific subjects, used to rank genre books
   top.forEach((s, i) => {
-    const subjects = (works[i].status === 'fulfilled' ? works[i].value.subjects : [])
-      .filter((sub) => sub.length < 40 && !GENERIC.test(sub))
-      .slice(0, 2);
-    subjects.forEach((subject) => queries.push({ params: { subject }, weight: s.score }));
-    (s.book.authors || []).slice(0, 1).forEach((author) => queries.push({ params: { author }, weight: s.score / 2 }));
+    const all = (works[i].status === 'fulfilled' ? works[i].value.subjects : [])
+      .filter((sub) => sub.length < 40 && !GENERIC.test(sub));
+    all.slice(0, 12).forEach((sub) => taste.add(sub.toLowerCase()));
+    all.slice(0, 2).forEach((subject) => personal.push({ params: { subject }, weight: s.score }));
+    (s.book.authors || []).slice(0, 1).forEach((author) => personal.push({ params: { author }, weight: s.score / 2 }));
   });
+  const overlap = (b) => Math.min(6, (b.subjects || []).filter((s) => taste.has(s.toLowerCase())).length) * 0.3;
+  const genreQueries = (pages) => genre.subjects.flatMap((subject) =>
+    pages.map((page) => ({ params: { subject, page }, weight: 1, limit: 40 })));
 
-  const fetchAll = (qs) => Promise.allSettled(qs.map((q) => discoverOnce(q.params)));
-
-  // Skip anything the reader already has, duplicate editions of the same title, and anything not age-appropriate.
+  // Skip anything the reader already has, duplicate editions of the same title, and anything over the reader's limit.
   const known = new Set([...exclude, ...store.all().map((x) => x.book.key), ...store.top5().map((b) => b.key)]);
   const knownTitles = new Set([...store.all().map((x) => normTitle(x.book.title)), ...store.top5().map((b) => normTitle(b.title))]);
-  const candidates = new Map();
-  const collect = (qs, results) =>
+  const allowed = LIMITS[age.limit];
+
+  // Fetches queries for one band and scores the results into `pool`.
+  let reached = false; // stays false if every lookup failed (catalog down or offline)
+  const gather = async (band, pool, qs, { keep = () => true, bonus = () => 0 } = {}) => {
+    const results = await Promise.allSettled(qs.map((q) => discoverOnce(q.params, q.limit || 20, band.q)));
     results.forEach((r, qi) => {
       if (r.status !== 'fulfilled') return;
+      reached = true;
       r.value.forEach((book, rank) => {
-        if (known.has(book.key) || knownTitles.has(normTitle(book.title)) || !latinTitle(book.title) || !inEnglish(book) || !ageAppropriate(book)) return;
+        if (known.has(book.key) || knownTitles.has(normTitle(book.title)) || !latinTitle(book.title) || !inEnglish(book) || !allowed(book) || !keep(book)) return;
+        const extra = bonus(book);
         const { subjects, languages, ...plain } = book; // only needed for the checks above; keep the cache small
-        const c = candidates.get(book.key) || { book: plain, score: 0 };
-        c.score += qs[qi].weight * (1 - rank / 40); // higher in a list counts a bit more
-        candidates.set(book.key, c);
+        const c = pool.get(book.key) || { book: plain, score: 0 };
+        c.score += qs[qi].weight * (1 - rank / (qs[qi].limit || 40)) + extra; // higher in a list counts a bit more
+        pool.set(book.key, c);
       });
     });
+  };
+
+  const own = new Map();
+  const near = new Map();
+  const nearBands = neighbours(age);
+  // Weight 0.01 keeps fallback books below every personalised pick.
+  const fallback = (band) => [{ params: band.fallback, weight: 0.01 }];
+  if (genre) {
+    // The reader's own searches, kept only where they fit the genre, rank first;
+    // then the genre's own subjects (two pages each, for variety on "New picks"), nudged up by shared taste.
+    await Promise.all([
+      gather(age, own, personal, { keep: (b) => inGenre(genre, b) }),
+      gather(age, own, genreQueries([1, 2]), { bonus: overlap }),
+      ...nearBands.map((band) => gather(band, near, genreQueries([1]), { bonus: overlap })),
+    ]);
+  } else {
+    await Promise.all([
+      gather(age, own, personal),
+      ...nearBands.map((band) => gather(band, near, [...personal.slice(0, 4), ...fallback(band)])),
+    ]);
+  }
 
   // A refresh shuffles the order a little so the next-best books don't always come in the same order.
   const jitter = new Map();
@@ -141,30 +241,39 @@ export async function picks({ exclude = [], refresh = false } = {}) {
   };
 
   // Best first, at most two books per author and one per title, so the shelf stays varied.
+  // The own band fills most of the shelf; the neighbours' best are slotted in every fourth place.
   const choose = (skip) => {
     const perAuthor = new Map();
     const titles = new Set();
-    const chosen = [];
-    for (const { book } of [...candidates.values()].sort((a, b) => rankScore(b) - rankScore(a))) {
-      if (skip.has(book.key)) continue;
-      const author = (book.authors[0] || '').toLowerCase();
-      const title = normTitle(book.title);
-      if (titles.has(title) || (perAuthor.get(author) || 0) >= 2) continue;
-      titles.add(title);
-      perAuthor.set(author, (perAuthor.get(author) || 0) + 1);
-      chosen.push(book);
-      if (chosen.length >= MAX_PICKS) break;
-    }
-    return chosen;
+    const take = (pool, limit) => {
+      const chosen = [];
+      for (const { book } of [...pool.values()].sort((a, b) => rankScore(b) - rankScore(a))) {
+        if (chosen.length >= limit) break;
+        if (skip.has(book.key)) continue;
+        const author = (book.authors[0] || '').toLowerCase();
+        const title = normTitle(book.title);
+        if (titles.has(title) || (perAuthor.get(author) || 0) >= 2) continue;
+        titles.add(title);
+        perAuthor.set(author, (perAuthor.get(author) || 0) + 1);
+        chosen.push(book);
+      }
+      return chosen;
+    };
+    const ownBooks = take(own, MAX_PICKS - NEAR_PICKS);
+    const nearBooks = take(near, MAX_PICKS - ownBooks.length);
+    ownBooks.push(...take(own, MAX_PICKS - ownBooks.length - nearBooks.length)); // neighbours ran short
+    const books = [...ownBooks];
+    nearBooks.forEach((b, i) => books.splice(Math.min(books.length, 3 + i * 4), 0, b));
+    return books;
   };
 
+  // Every lookup failed: say so (the shelf shows "Couldn't load") rather than "no new suggestions".
+  if (!reached) throw new Error("Couldn't reach the library catalog");
+
   const skip = new Set(shown);
-  collect(queries, await fetchAll(queries));
   let books = choose(skip);
-  if (books.length < MAX_PICKS) {
-    // Weight 0.01 keeps these below every personalised pick.
-    const extra = [{ params: FALLBACK, weight: 0.01 }];
-    collect(extra, await fetchAll(extra));
+  if (!genre && books.length < MAX_PICKS) {
+    await gather(age, own, fallback(age));
     books = choose(skip);
   }
   if (refresh && books.length < MAX_PICKS / 2) {
@@ -174,6 +283,6 @@ export async function picks({ exclude = [], refresh = false } = {}) {
   }
 
   const result = { sig, at: Date.now(), books, shown, because: top.slice(0, 3).map((s) => s.book.title) };
-  if (books.length) localStorage.setItem(CACHE_KEY, JSON.stringify(result));
-  return result;
+  if (books.length) localStorage.setItem(key, JSON.stringify(result));
+  return { ...result, age };
 }
