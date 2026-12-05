@@ -4,11 +4,12 @@
 //   books:   { [workKey]: { key, title, authors, year, coverId } }
 //   entries: { [workKey]: { read, liked, listed, rating (0-5, halves), review, dateRead, updatedAt } }
 //   top5:    [workKey, ...] (at most 5, in order)
+//   covers:  { [workKey]: { coverId } | { image: dataURL } } (covers the reader picked)
 
 const KEY = 'maeslibrary.v1';
 
 const blankEntry = () => ({ read: false, liked: false, listed: false, rating: 0, review: '', dateRead: '', updatedAt: '' });
-const blankState = () => ({ version: 1, profile: { name: 'Mae', bio: '' }, books: {}, entries: {}, top5: [] });
+const blankState = () => ({ version: 1, profile: { name: 'Mae', bio: '' }, books: {}, entries: {}, top5: [], covers: {} });
 
 const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
@@ -22,6 +23,7 @@ function normalise(data) {
     books,
     entries: isObject(data.entries) ? data.entries : {},
     top5: Array.isArray(data.top5) ? data.top5.filter((k) => books[k]).slice(0, 5) : [],
+    covers: isObject(data.covers) ? data.covers : {},
   };
 }
 
@@ -39,8 +41,10 @@ let state = load();
 function persist() {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
+    return true;
   } catch (err) {
     console.error('Could not save your library', err);
+    return false;
   }
 }
 
@@ -131,6 +135,22 @@ export function moveTop5(key, delta) {
   if (i < 0 || j < 0 || j >= state.top5.length) return;
   [state.top5[i], state.top5[j]] = [state.top5[j], state.top5[i]];
   persist();
+}
+
+// ---------- chosen covers ----------
+export const coverChoice = (key) => state.covers[key] || null;
+
+// choice: { coverId } for an Open Library cover, { image } for an uploaded one, or null for the default.
+// Returns false if the browser ran out of storage space.
+export function setCover(bookData, choice) {
+  const prev = state.covers[bookData.key];
+  remember(bookData);
+  if (choice) state.covers[bookData.key] = choice;
+  else delete state.covers[bookData.key];
+  if (persist()) return true;
+  if (prev) state.covers[bookData.key] = prev;
+  else delete state.covers[bookData.key];
+  return false;
 }
 
 // ---------- backup ----------

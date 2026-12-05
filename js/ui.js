@@ -1,4 +1,5 @@
 import { coverUrl } from './api.js';
+import { coverChoice } from './store.js';
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -23,9 +24,15 @@ export function formatDate(iso) {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+// The cover the reader picked for this book, if any, otherwise Open Library's default.
+export function bookCoverUrl(book, size = 'M') {
+  const choice = coverChoice(book.key);
+  return choice?.image || coverUrl(choice?.coverId ?? book.coverId, size);
+}
+
 // Cover image with a typeset fallback underneath; app.js removes images that fail to load.
 export function coverHTML(book, size = 'M') {
-  const url = coverUrl(book.coverId, size);
+  const url = bookCoverUrl(book, size);
   return `<div class="cover">
     <div class="cover-fallback"><span class="cf-title">${esc(book.title)}</span><span class="cf-author">${esc(authorLine(book))}</span></div>
     ${url ? `<img class="cover-img" src="${url}" alt="Cover of ${esc(book.title)}" loading="lazy" decoding="async">` : ''}

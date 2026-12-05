@@ -4,6 +4,7 @@ import {
   esc, ICON, authorLine, formatDate, coverHTML, starsHTML, paintStars, ratingText,
   statusButtons, cardHTML, cardPanelInner, skeletons,
 } from './ui.js';
+import { picks, hasTaste } from './recommend.js';
 
 const app = document.getElementById('app');
 const bookCache = new Map(); // book details seen this visit, by work key
@@ -98,6 +99,11 @@ function viewHome(token) {
       <h2 class="shelf-title">Suggested</h2>
       <div class="card-row" id="suggested">${skeletons(6)}</div>
     </section>
+    <section class="shelf" id="picks-shelf">
+      <h2 class="shelf-title small">Picked for you</h2>
+      <p class="shelf-sub" id="picks-because"></p>
+      <div class="card-row" id="picks">${hasTaste() ? skeletons(6) : `<p class="empty">Read, rate or like a few books (or fill your Top 5) and more suggestions picked just for you will show up here.</p>`}</div>
+    </section>
     ${recent.length ? shelf('Recently read', recent, '#/profile?tab=read') : ''}
     ${listed.length ? shelf('On My List', listed, '#/profile?tab=list') : ''}`;
 
@@ -106,7 +112,25 @@ function viewHome(token) {
     document.getElementById('suggested').innerHTML = books.length
       ? books.map((b) => cardHTML(b, store.entry(b.key))).join('')
       : `<p class="empty">Couldn't reach the library catalog. Check your connection and refresh.</p>`;
+    if (hasTaste()) loadPicks(token, books.map((b) => b.key));
   });
+}
+
+async function loadPicks(token, exclude) {
+  const grid = document.getElementById('picks');
+  try {
+    const { books, because } = await picks({ exclude });
+    if (token !== renderToken) return;
+    cache(books);
+    grid.innerHTML = books.length
+      ? books.map((b) => cardHTML(b, store.entry(b.key))).join('')
+      : `<p class="empty">No new suggestions right now. Try liking or rating a few more books.</p>`;
+    if (books.length && because.length) {
+      document.getElementById('picks-because').textContent = `Because you enjoyed ${because.join(', ')}`;
+    }
+  } catch {
+    if (token === renderToken) grid.innerHTML = `<p class="empty">Couldn't load suggestions just now. Refresh to try again.</p>`;
+  }
 }
 
 // ---------- search ----------
@@ -114,7 +138,7 @@ async function viewSearch(token, q, pick) {
   setTitle(q ? `Search: ${q}` : 'Search');
   app.innerHTML = `
     ${banner(true)}
-    ${searchBar(q, pick)}
+    <div class="search-frame">${searchBar(q, pick)}</div>
     ${pick ? '<p class="pick-note">Search for a book, then press “+ Top 5” on it.</p>' : ''}
     <section class="shelf">
       <h2 class="shelf-title small">${q ? `Results for “${esc(q)}”` : 'Find a book'}</h2>
@@ -209,7 +233,22 @@ async function viewBook(token, key) {
   app.innerHTML = `
     ${banner(true)}
     <article class="book paper" data-key="${esc(key)}">
-      <div class="book-cover">${coverHTML(book, 'L')}</div>
+      <div class="book-side">
+        <div class="book-cover">${coverHTML(book, 'L')}</div>
+        <button type="button" class="btn ghost" data-action="change-cover">Change cover</button>
+      </div>
+      <dialog class="cover-dialog" aria-labelledby="cover-dialog-title">
+        <header>
+          <h2 id="cover-dialog-title">Choose a cover</h2>
+          <button type="button" class="dialog-close" data-action="close-cover" aria-label="Close">×</button>
+        </header>
+        <p class="muted cover-hint">Pick a cover from another edition, or upload your own picture.</p>
+        <div class="cover-options" id="cover-options"></div>
+        <footer class="form-actions">
+          <label class="btn gold" style="cursor:pointer">Upload your own<input type="file" accept="image/*" data-action="upload-cover" hidden></label>
+          <button type="button" class="btn ghost" data-action="reset-cover">Use original cover</button>
+        </footer>
+      </dialog>
       <div class="book-main">
         <h1 class="book-title">${esc(book.title)}</h1>
         <p class="book-by">${book.authors.length ? `by <strong>${esc(authorLine(book))}</strong>` : 'Unknown author'}${book.year ? ` · ${book.year}` : ''}</p>
@@ -370,6 +409,62 @@ function refresh(key, { log = false } = {}) {
   });
 }
 
+// ---------- cover picker ----------
+const coverOptionsCache = new Map(); // work key -> cover ids from its editions
+
+async function openCoverPicker(key) {
+  const dialog = app.querySelector('.cover-dialog');
+  const grid = dialog.querySelector('#cover-options');
+  const book = lookup(key);
+  dialog.showModal();
+  grid.innerHTML = '<p class="loading">Finding covers…</p>';
+
+  let ids = coverOptionsCache.get(key);
+  if (!ids) {
+    let fromEditions = [];
+    try {
+      fromEditions = await api.getEditionCovers(key);
+    } catch { /* fall back to the covers we already know */ }
+    const fromWork = workCache.get(key)?.covers || [];
+    ids = [...new Set([book.coverId, ...fromWork, ...fromEditions].filter((c) => c > 0))].slice(0, 60);
+    if (fromEditions.length) coverOptionsCache.set(key, ids);
+  }
+  if (!dialog.open) return;
+
+  const choice = store.coverChoice(key);
+  const currentId = choice?.image ? null : choice?.coverId ?? book.coverId;
+  grid.innerHTML = ids.length
+    ? ids.map((id) => `
+        <button type="button" class="cover-option${id === currentId ? ' is-current' : ''}" data-action="pick-cover" data-cover-id="${id}"
+          aria-label="${id === currentId ? 'Current cover' : 'Use this cover'}">
+          <img class="opt-img" src="${api.coverUrl(id, 'M')}" alt="" loading="lazy">
+        </button>`).join('')
+    : '<p class="empty">No other covers found for this book. You can upload your own.</p>';
+}
+
+function applyCover(key, choice, message) {
+  if (!store.setCover(lookup(key), choice)) {
+    toast('Not enough space to save that picture. Try a smaller one.');
+    return;
+  }
+  app.querySelector('.cover-dialog')?.close();
+  toast(message);
+  render({ keepScroll: true });
+}
+
+// Shrink an uploaded picture so it fits comfortably in the browser's storage.
+async function shrinkImage(file) {
+  if (!file.type.startsWith('image/')) throw new Error('not an image');
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 500 / bitmap.width, 750 / bitmap.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
 let toastTimer;
 function toast(message) {
   const el = document.getElementById('toast');
@@ -446,6 +541,10 @@ function handleAction(action, el) {
       refresh(key, { log: 'saved' });
       break;
     }
+    case 'change-cover': openCoverPicker(key); break;
+    case 'close-cover': el.closest('dialog')?.close(); break;
+    case 'pick-cover': applyCover(key, { coverId: Number(el.dataset.coverId) }, 'Cover updated'); break;
+    case 'reset-cover': applyCover(key, null, 'Back to the original cover'); break;
     case 'edit-profile': viewProfile(route().params.get('tab') || 'read', { editing: true }); break;
     case 'cancel-profile': render({ keepScroll: true }); break;
     case 'export': {
@@ -461,6 +560,11 @@ function handleAction(action, el) {
 }
 
 document.addEventListener('click', (ev) => {
+  // A click on the dimmed area around the cover picker closes it.
+  if (ev.target instanceof HTMLDialogElement) {
+    ev.target.close();
+    return;
+  }
   const el = ev.target.closest('[data-action]');
   if (el && el.tagName !== 'INPUT') {
     ev.preventDefault();
@@ -475,9 +579,20 @@ document.addEventListener('click', (ev) => {
   }
 });
 
-// Restore a backup file.
+// File inputs: an uploaded cover, or a backup to restore.
 document.addEventListener('change', async (ev) => {
   const input = ev.target;
+  if (input.dataset?.action === 'upload-cover' && input.files?.[0]) {
+    const key = input.closest('[data-key]').dataset.key;
+    try {
+      applyCover(key, { image: await shrinkImage(input.files[0]) }, 'Cover updated');
+    } catch {
+      toast("Couldn't read that picture. Try a JPG or PNG.");
+    } finally {
+      input.value = '';
+    }
+    return;
+  }
   if (input.dataset?.action !== 'import' || !input.files?.[0]) return;
   try {
     const text = await input.files[0].text();
@@ -570,7 +685,9 @@ document.addEventListener('keydown', (ev) => {
 
 // Covers that fail to load fall back to the typeset cover underneath.
 document.addEventListener('error', (ev) => {
-  if (ev.target instanceof HTMLImageElement && ev.target.classList.contains('cover-img')) ev.target.remove();
+  if (!(ev.target instanceof HTMLImageElement)) return;
+  if (ev.target.classList.contains('cover-img')) ev.target.remove();
+  if (ev.target.classList.contains('opt-img')) ev.target.closest('.cover-option')?.remove();
 }, true);
 
 window.addEventListener('hashchange', () => render());

@@ -38,6 +38,13 @@ export async function searchBooks(query, { limit = 30, signal } = {}) {
     .filter((b) => (seen.has(b.key) ? false : seen.add(b.key)));
 }
 
+// Popular books matching a subject or author, for the "Picked for you" shelf.
+export async function discover(params, { limit = 20 } = {}) {
+  const qs = new URLSearchParams({ ...params, fields: SEARCH_FIELDS, limit: String(limit), sort: 'readinglog' });
+  const data = await getJSON(`${OL}/search.json?${qs}`);
+  return (data.docs || []).filter((d) => d.key?.startsWith('/works/') && d.cover_i).map(toBook);
+}
+
 // Find one specific book by title and author, preferring an edition with a cover.
 export async function findBook(title, author) {
   const url = `${OL}/search.json?title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}&fields=${SEARCH_FIELDS}&limit=5`;
@@ -56,6 +63,12 @@ function cleanDescription(raw) {
   text = text.replace(/^\s*\[\d+\]:\s*\S+\s*$/gm, ''); // link reference lines
   text = text.replace(/\(\s*\[?source\]?\s*\)/gi, '');
   return text.trim();
+}
+
+// Cover ids from the book's editions, for the cover picker.
+export async function getEditionCovers(key, { limit = 150 } = {}) {
+  const data = await getJSON(`${OL}/works/${encodeURIComponent(key)}/editions.json?limit=${limit}`);
+  return (data.entries || []).flatMap((e) => (e.covers || []).filter((c) => c > 0).slice(0, 1));
 }
 
 export async function getWork(key, { signal } = {}) {
@@ -80,6 +93,7 @@ export async function getWork(key, { signal } = {}) {
     authors,
     year: year ? Number(year) : null,
     coverId: (work.covers || []).find((c) => c > 0) || null,
+    covers: (work.covers || []).filter((c) => c > 0),
     description: cleanDescription(work.description),
     subjects: (work.subjects || []).slice(0, 10),
   };
