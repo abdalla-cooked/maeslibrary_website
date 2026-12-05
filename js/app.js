@@ -100,7 +100,10 @@ function viewHome(token) {
       <div class="card-row" id="suggested">${skeletons(6)}</div>
     </section>
     <section class="shelf" id="picks-shelf">
-      <h2 class="shelf-title small">Picked for you</h2>
+      <div class="shelf-head">
+        <h2 class="shelf-title small">Picked for you</h2>
+        ${hasTaste() ? `<button type="button" class="btn refresh-btn" data-action="refresh-picks" title="Show a different set of picks">${ICON.refresh}<span>New picks</span></button>` : ''}
+      </div>
       <p class="shelf-sub" id="picks-because"></p>
       <div class="card-row" id="picks">${hasTaste() ? skeletons(6) : `<p class="empty">Read, rate or like a few books (or fill your Top 5) and more suggestions picked just for you will show up here.</p>`}</div>
     </section>
@@ -116,10 +119,13 @@ function viewHome(token) {
   });
 }
 
-async function loadPicks(token, exclude) {
+let picksExclude = []; // the Suggested shelf's books, so a refresh keeps skipping them
+
+async function loadPicks(token, exclude, { refresh = false } = {}) {
+  picksExclude = exclude;
   const grid = document.getElementById('picks');
   try {
-    const { books, because } = await picks({ exclude });
+    const { books, because } = await picks({ exclude, refresh });
     if (token !== renderToken) return;
     cache(books);
     grid.innerHTML = books.length
@@ -490,6 +496,18 @@ function handleAction(action, el) {
   const book = key && lookup(key);
 
   switch (action) {
+    case 'refresh-picks': {
+      if (el.disabled) return;
+      el.disabled = true;
+      el.classList.add('is-busy');
+      const grid = document.getElementById('picks');
+      grid.innerHTML = skeletons(6);
+      loadPicks(renderToken, picksExclude, { refresh: true }).finally(() => {
+        el.disabled = false;
+        el.classList.remove('is-busy');
+      });
+      break;
+    }
     case 'toggle-read': {
       const e = store.entry(key);
       if (e.read && (e.rating || e.review.trim()) &&

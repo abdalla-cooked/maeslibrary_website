@@ -63,16 +63,48 @@ function readCache(sig) {
   return null;
 }
 
+// Catalog answers already fetched on this page, so refreshing the shelf doesn't refetch them.
+const fetched = new Map();
+function discoverOnce(params) {
+  const id = JSON.stringify(params);
+  if (!fetched.has(id)) {
+    const p = api.discover(params, { limit: 20, kidSafe: true });
+    p.catch(() => fetched.delete(id)); // let a failed request be retried next time
+    fetched.set(id, p);
+  }
+  return fetched.get(id);
+}
+const works = new Map();
+function getWorkOnce(key) {
+  if (!works.has(key)) {
+    const p = api.getWork(key);
+    p.catch(() => works.delete(key));
+    works.set(key, p);
+  }
+  return works.get(key);
+}
+const MAX_SHOWN = 150; // how many past picks a refresh remembers to avoid repeating
+
 // Returns { books, because } where `because` lists the titles the picks are based on.
-export async function picks({ exclude = [] } = {}) {
+// With `refresh`, the cache is skipped and a different set is chosen, avoiding books already shown.
+export async function picks({ exclude = [], refresh = false } = {}) {
   const top = seeds();
   if (!top.length) return { books: [], because: [] };
   const sig = top.map((s) => `${s.book.key}:${s.score}`).join('|');
-  const cached = readCache(sig);
-  if (cached) return cached;
+  if (!refresh) {
+    const cached = readCache(sig);
+    if (cached) return cached;
+  }
+  let shown = [];
+  if (refresh) {
+    try {
+      const prev = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (prev?.sig === sig) shown = [...(prev.shown || []), ...prev.books.map((b) => b.key)].slice(-MAX_SHOWN);
+    } catch { /* ignore a broken cache */ }
+  }
 
   // Gather each seed's most specific subjects plus its authors.
-  const works = await Promise.allSettled(top.map((s) => api.getWork(s.book.key)));
+  const works = await Promise.allSettled(top.map((s) => getWorkOnce(s.book.key)));
   const queries = [];
   top.forEach((s, i) => {
     const subjects = (works[i].status === 'fulfilled' ? works[i].value.subjects : [])
@@ -82,7 +114,7 @@ export async function picks({ exclude = [] } = {}) {
     (s.book.authors || []).slice(0, 1).forEach((author) => queries.push({ params: { author }, weight: s.score / 2 }));
   });
 
-  const fetchAll = (qs) => Promise.allSettled(qs.map((q) => api.discover(q.params, { limit: 20, kidSafe: true })));
+  const fetchAll = (qs) => Promise.allSettled(qs.map((q) => discoverOnce(q.params)));
 
   // Skip anything the reader already has, duplicate editions of the same title, and anything not age-appropriate.
   const known = new Set([...exclude, ...store.all().map((x) => x.book.key), ...store.top5().map((b) => b.key)]);
@@ -100,12 +132,21 @@ export async function picks({ exclude = [] } = {}) {
       });
     });
 
+  // A refresh shuffles the order a little so the next-best books don't always come in the same order.
+  const jitter = new Map();
+  const rankScore = (c) => {
+    if (!refresh) return c.score;
+    if (!jitter.has(c.book.key)) jitter.set(c.book.key, 0.6 + Math.random() * 0.8);
+    return c.score * jitter.get(c.book.key);
+  };
+
   // Best first, at most two books per author and one per title, so the shelf stays varied.
-  const choose = () => {
+  const choose = (skip) => {
     const perAuthor = new Map();
     const titles = new Set();
     const chosen = [];
-    for (const { book } of [...candidates.values()].sort((a, b) => b.score - a.score)) {
+    for (const { book } of [...candidates.values()].sort((a, b) => rankScore(b) - rankScore(a))) {
+      if (skip.has(book.key)) continue;
       const author = (book.authors[0] || '').toLowerCase();
       const title = normTitle(book.title);
       if (titles.has(title) || (perAuthor.get(author) || 0) >= 2) continue;
@@ -117,16 +158,22 @@ export async function picks({ exclude = [] } = {}) {
     return chosen;
   };
 
+  const skip = new Set(shown);
   collect(queries, await fetchAll(queries));
-  let books = choose();
+  let books = choose(skip);
   if (books.length < MAX_PICKS) {
     // Weight 0.01 keeps these below every personalised pick.
     const extra = [{ params: FALLBACK, weight: 0.01 }];
     collect(extra, await fetchAll(extra));
-    books = choose();
+    books = choose(skip);
+  }
+  if (refresh && books.length < MAX_PICKS / 2) {
+    // Nearly everything has been shown already: start over from the full list.
+    shown = [];
+    books = choose(new Set());
   }
 
-  const result = { sig, at: Date.now(), books, because: top.slice(0, 3).map((s) => s.book.title) };
+  const result = { sig, at: Date.now(), books, shown, because: top.slice(0, 3).map((s) => s.book.title) };
   if (books.length) localStorage.setItem(CACHE_KEY, JSON.stringify(result));
   return result;
 }

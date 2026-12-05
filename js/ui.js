@@ -9,6 +9,7 @@ export const ICON = {
   heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fillable" d="M12 20.6s-7.4-4.5-9.5-9.1C1 8 3.1 4.4 6.6 4.4c2.1 0 3.9 1.3 5.4 3.3 1.5-2 3.3-3.3 5.4-3.3 3.5 0 5.6 3.6 4.1 7.1-2.1 4.6-9.5 9.1-9.5 9.1Z"/></svg>`,
   clock: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="fillable" cx="11" cy="11" r="8.2" style="fill:none"/><path d="M11 6.5V11l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18.5" cy="18.5" r="4.6" fill="currentColor"/><path d="M18.5 16.4v4.2M16.4 18.5h4.2" stroke="#2e3846" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   search: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.4 15.4 21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  refresh: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M20.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   heartSmall: `<svg class="heart" viewBox="0 0 24 24" aria-label="Liked" role="img"><path fill="currentColor" d="M12 20.6s-7.4-4.5-9.5-9.1C1 8 3.1 4.4 6.6 4.4c2.1 0 3.9 1.3 5.4 3.3 1.5-2 3.3-3.3 5.4-3.3 3.5 0 5.6 3.6 4.1 7.1-2.1 4.6-9.5 9.1-9.5 9.1Z"/></svg>`,
 };
 

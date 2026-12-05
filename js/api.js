@@ -22,8 +22,17 @@ function toBook(doc) {
   };
 }
 
+const TIMEOUT_MS = 20000; // give up on a stalled request so the page never waits forever
+
+function withTimeout(signal) {
+  if (typeof AbortSignal.timeout !== 'function') return signal;
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  if (!signal) return timeout;
+  return typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : signal;
+}
+
 async function getJSON(url, signal) {
-  const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+  const res = await fetch(url, { signal: withTimeout(signal), headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`The library catalog answered ${res.status}`);
   return res.json();
 }
