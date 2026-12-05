@@ -1015,3 +1015,18 @@ body[data-route='home'] .vine { display: none; }
   .intro.is-opening .intro-page-rule { animation-delay: 0.2s; }
   .intro.is-leaving .intro-stage { transform: none; }
 }
+
+/* ---------- section titles in the title's gold script ---------- */
+/* Shelf headings (Picked for you, Top 5, Results for ...), the book page's "Log & review" and
+   "About the book", and the cover picker. Solid gold from the darker half of the title's gradient
+   so it reads on cream (about 5:1); "Suggested" keeps its own gradient. */
+.shelf-title:not(.script),
+.log h2,
+.about h2,
+.cover-dialog h2 {
+  font-family: 'Pinyon Script', 'Snell Roundhand', cursive;
+  /* Pinyon's lowercase is tiny; this grows it to read about as big as the old heading. */
+  font-size-adjust: ex-height 0.5;
+  letter-spacing: normal;
+  color: #8a6512;
+}
