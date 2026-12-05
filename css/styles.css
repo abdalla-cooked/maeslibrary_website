@@ -628,3 +628,14 @@ main { padding: 6px 16px 96px; outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ---------- home page wallpaper ---------- */
+body[data-route='home']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: #f4f1ea url('../assets/wallpaper.jpg') center / cover no-repeat;
+  pointer-events: none;
+}
+body[data-route='home'] .vine { display: none; }
