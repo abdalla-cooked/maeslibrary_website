@@ -719,6 +719,12 @@ body[data-route='home']::before {
 }
 body[data-route='home'] .vine { display: none; }
 
+/* ---------- search page wallpaper: pink flower vines between green stripes ---------- */
+body[data-route='search'] {
+  background: #f4f4f2 url('../assets/search-wallpaper.jpg') 0 0 / 698px 310px repeat fixed;
+}
+body[data-route='search'] .vine { display: none; }
+
 /* ---------- cover picker ---------- */
 .cover-dialog {
   width: min(780px, 94vw);
