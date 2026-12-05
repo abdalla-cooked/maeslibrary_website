@@ -142,7 +142,7 @@ function viewHome(token) {
     ${banner()}
     ${searchBar()}
     <section class="shelf">
-      <h2 class="shelf-title">Suggested</h2>
+      <h2 class="shelf-title script">Suggested</h2>
       <p class="shelf-sub" id="suggested-sub"></p>
       <div class="card-row" id="suggested">${skeletons(6)}</div>
     </section>

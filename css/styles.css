@@ -201,6 +201,23 @@ main { padding: 6px 16px 96px; outline: none; }
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 .shelf-title.small { font-size: clamp(24px, 2.6vw, 32px); }
+/* Same gold script and glow as the "Mae's library" title. Script reads small, so it runs larger. */
+.shelf-title.script {
+  font-family: 'Pinyon Script', 'Snell Roundhand', cursive;
+  font-weight: 400;
+  font-size: clamp(46px, 5.6vw, 70px);
+  line-height: 1.2;
+  letter-spacing: 0;
+  display: inline-block;
+  padding: 0 0.12em 0 0.04em;
+  background: linear-gradient(180deg, #cfa63a, #a67e1a 52%, #7a5a0c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 0 3px rgba(255, 254, 248, 0.95)) drop-shadow(0 0 10px rgba(255, 254, 248, 0.8)) drop-shadow(0 1px 1px rgba(90, 64, 8, 0.35));
+}
+.shelf-title.script + .shelf-sub:not(:empty) { display: table; margin-top: -4px; }
 
 .shelf-head {
   display: flex;
