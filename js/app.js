@@ -5,6 +5,7 @@ import {
   statusButtons, cardHTML, cardPanelInner, skeletons,
 } from './ui.js';
 import { picks, topRated, hasTaste, genresFor, savedGenre, saveGenre, AGES, readerAge } from './recommend.js';
+import { initTypeahead, chosenQuery } from './typeahead.js';
 
 const app = document.getElementById('app');
 const bookCache = new Map(); // book details seen this visit, by work key
@@ -94,9 +95,14 @@ const banner = (small = false) =>
 
 const searchBar = (q = '', pick = false) => `
   <form class="search" role="search" data-form="search">
-    <input name="q" type="search" placeholder="Search..." value="${esc(q)}" aria-label="Search books by title, author or ISBN" autocomplete="off" enterkeyhint="search">
+    <div class="ta-field">
+      <span class="ta-ghost" aria-hidden="true"></span>
+      <input name="q" type="search" placeholder="Search..." value="${esc(q)}" aria-label="Search books by title, author or ISBN" autocomplete="off" enterkeyhint="search"
+        role="combobox" aria-autocomplete="both" aria-expanded="false" aria-controls="ta-list">
+    </div>
     ${pick ? '<input type="hidden" name="add" value="top5">' : ''}
     <button type="submit" aria-label="Search">${ICON.search}</button>
+    <ul class="ta-list" id="ta-list" role="listbox" aria-label="Suggested books" hidden></ul>
   </form>`;
 
 function setTitle(text) {
@@ -739,7 +745,7 @@ document.addEventListener('submit', (ev) => {
   const data = new FormData(form);
 
   if (form.dataset.form === 'search') {
-    const q = String(data.get('q') || '').trim();
+    const q = chosenQuery(form); // the guessed title, if there is one
     const add = data.get('add') ? '&add=top5' : '';
     if (!q) return form.querySelector('input').focus();
     const next = `#/search?q=${encodeURIComponent(q)}${add}`;
@@ -816,4 +822,6 @@ document.addEventListener('error', (ev) => {
 }, true);
 
 window.addEventListener('hashchange', () => render());
+// Search guesses start from the reader's own books and every book shown this visit.
+initTypeahead({ books: () => [...store.top5(), ...store.all().map((x) => x.book), ...bookCache.values()] });
 render();

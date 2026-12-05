@@ -47,6 +47,18 @@ export async function searchBooks(query, { limit = 30, signal } = {}) {
     .filter((b) => (seen.has(b.key) ? false : seen.add(b.key)));
 }
 
+// Title guesses for the search bar while someone types. Every word must appear in the title,
+// and the last word may be unfinished ("harry pott" finds Harry Potter). Most-read books come first.
+export async function suggestTitles(text, { limit = 8, signal } = {}) {
+  const words = String(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  if (!words.length) return [];
+  const last = words.length - 1;
+  const q = words.map((w, i) => `title:${w}${i === last ? '*' : ''}`).join(' AND ');
+  const qs = new URLSearchParams({ q, fields: SEARCH_FIELDS, limit: String(limit), sort: 'readinglog' });
+  const data = await getJSON(`${OL}/search.json?${qs}`, signal);
+  return (data.docs || []).filter((d) => d.key?.startsWith('/works/')).map(toBook);
+}
+
 // Popular books matching a subject or author, for the "Picked for you" shelf.
 // With `kidSafe`, only books Open Library files under juvenile fiction are returned,
 // and each book carries its `subjects` (to screen out mature content) and `languages`.
