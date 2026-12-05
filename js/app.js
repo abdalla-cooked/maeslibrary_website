@@ -55,8 +55,31 @@ function render({ keepScroll = false } = {}) {
 }
 
 // ---------- shared pieces ----------
+// A thin gold rule with a small rose in the middle, matching the rose vines down the sides.
+const FLOURISH = `<svg class="brand-flourish" viewBox="0 0 280 28" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- userSpaceOnUse: a straight line has a zero-height bounding box, so bounding-box gradients would not paint. -->
+    <linearGradient id="flourish-l" gradientUnits="userSpaceOnUse" x1="12" y1="14" x2="112" y2="14"><stop offset="0" stop-color="#a67e1a" stop-opacity="0"/><stop offset="1" stop-color="#a67e1a"/></linearGradient>
+    <linearGradient id="flourish-r" gradientUnits="userSpaceOnUse" x1="268" y1="14" x2="168" y2="14"><stop offset="0" stop-color="#a67e1a" stop-opacity="0"/><stop offset="1" stop-color="#a67e1a"/></linearGradient>
+  </defs>
+  <path d="M12 14H112" stroke="url(#flourish-l)" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M168 14H268" stroke="url(#flourish-r)" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M112 14c3.5 0 5.5-3 3.5-5.2s-5 .2-3.6 2.2" fill="none" stroke="#a67e1a" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M168 14c-3.5 0-5.5-3-3.5-5.2s5 .2 3.6 2.2" fill="none" stroke="#a67e1a" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M131 16C127 10.5 120 10.5 116 15C120 19.5 127 20 131 16Z" fill="#8eaa85"/>
+  <path d="M149 16C153 10.5 160 10.5 164 15C160 19.5 153 20 149 16Z" fill="#8eaa85"/>
+  <g transform="translate(140 14) scale(0.5)">
+    <ellipse cx="-9" cy="4" rx="12" ry="10" fill="#f4c6cd"/>
+    <ellipse cx="9" cy="4" rx="12" ry="10" fill="#f0b6c0"/>
+    <ellipse cx="0" cy="-7" rx="13" ry="10" fill="#f7d0d6"/>
+    <ellipse cx="0" cy="9" rx="11" ry="8" fill="#eaa8b4"/>
+    <circle r="8.5" fill="#e89cab"/>
+    <path d="M-4 1C-5-4 1-7 5-4C8-1 6 4 1 5C-3 6-5 2-2 0C0-2 3-1 2 1" fill="none" stroke="#cd7386" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>`;
+
 const banner = (small = false) =>
-  `<a class="banner${small ? ' banner-small' : ''}" href="#/" aria-label="Mae's library home"><h1 class="brand">Mae’s library</h1></a>`;
+  `<a class="banner${small ? ' banner-small' : ''}" href="#/" aria-label="Mae's library home"><h1 class="brand">Mae’s library</h1>${FLOURISH}</a>`;
 
 const searchBar = (q = '', pick = false) => `
   <form class="search" role="search" data-form="search">

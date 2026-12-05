@@ -108,10 +108,8 @@ main { padding: 6px 16px 96px; outline: none; }
   width: min(640px, 100%);
   margin: 10px auto 0;
   padding: 14px 28px 20px;
-  background: #fff;
   text-align: center;
   text-decoration: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .brand {
@@ -121,14 +119,26 @@ main { padding: 6px 16px 96px; outline: none; }
   font-size: clamp(60px, 8.5vw, 108px);
   line-height: 1.15;
   padding: 0 0.12em;
-  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo));
+  /* Deeper than the button golds so the script holds up against the pale wallpaper. */
+  background: linear-gradient(180deg, #cfa63a, #a67e1a 52%, #7a5a0c);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* No box behind the title: a soft cream glow lifts the gold off the wallpaper. */
+  filter: drop-shadow(0 0 3px rgba(255, 254, 248, 0.95)) drop-shadow(0 0 10px rgba(255, 254, 248, 0.8)) drop-shadow(0 1px 1px rgba(90, 64, 8, 0.35));
 }
 
 .banner-small { width: min(420px, 100%); padding: 6px 20px 10px; }
 .banner-small .brand { font-size: clamp(44px, 5vw, 60px); }
+
+.brand-flourish {
+  display: block;
+  width: min(280px, 72%);
+  height: auto;
+  margin: -8px auto 0;
+  filter: drop-shadow(0 0 3px rgba(255, 254, 248, 0.95)) drop-shadow(0 0 8px rgba(255, 254, 248, 0.7));
+}
+.banner-small .brand-flourish { width: min(180px, 60%); margin-top: -6px; }
 
 .search {
   display: flex;
