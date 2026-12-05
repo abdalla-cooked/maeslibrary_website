@@ -1,0 +1,577 @@
+import * as store from './store.js';
+import * as api from './api.js';
+import {
+  esc, ICON, authorLine, formatDate, coverHTML, starsHTML, paintStars, ratingText,
+  statusButtons, cardHTML, cardPanelInner, skeletons,
+} from './ui.js';
+
+const app = document.getElementById('app');
+const bookCache = new Map(); // book details seen this visit, by work key
+const workCache = new Map(); // full Open Library work records, by work key
+let renderToken = 0;
+let searchAbort = null;
+
+const SUGGESTED = [
+  { title: "A Midsummer Night's Dream", author: 'William Shakespeare' },
+  { title: 'The Maker of Swans', author: "Paraic O'Donnell" },
+  { title: 'Of Mice and Men', author: 'John Steinbeck' },
+  { title: 'The Great Gatsby', author: 'F. Scott Fitzgerald' },
+  { title: 'Pride and Prejudice', author: 'Jane Austen' },
+  { title: 'Little Women', author: 'Louisa May Alcott' },
+];
+const SUGGESTED_KEY = 'maeslibrary.suggested.v1';
+
+function cache(books) {
+  books.forEach((b) => bookCache.set(b.key, b));
+  return books;
+}
+const lookup = (key) => bookCache.get(key) || store.book(key);
+
+// ---------- routing ----------
+function route() {
+  const raw = location.hash.replace(/^#/, '') || '/';
+  const [path, qs = ''] = raw.split('?');
+  return { parts: path.split('/').filter(Boolean).map(decodeURIComponent), params: new URLSearchParams(qs) };
+}
+
+function render({ keepScroll = false } = {}) {
+  const token = ++renderToken;
+  const { parts, params } = route();
+  const name = parts[0] || 'home';
+  document.body.dataset.route = name;
+  document.querySelectorAll('[data-nav]').forEach((a) => {
+    if (a.dataset.nav === name) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (!keepScroll) window.scrollTo(0, 0);
+
+  if (name === 'home') return viewHome(token);
+  if (name === 'search') return viewSearch(token, params.get('q') || '', params.get('add') === 'top5');
+  if (name === 'book' && parts[1]) return viewBook(token, parts[1]);
+  if (name === 'profile') return viewProfile(params.get('tab') || 'read');
+  document.title = "Not found · Mae's library";
+  app.innerHTML = `${banner(true)}<p class="empty">That page isn't on our shelves. <a href="#/">Go home</a></p>`;
+}
+
+// ---------- shared pieces ----------
+const banner = (small = false) =>
+  `<a class="banner${small ? ' banner-small' : ''}" href="#/" aria-label="Mae's library home"><h1 class="brand">Mae’s library</h1></a>`;
+
+const searchBar = (q = '', pick = false) => `
+  <form class="search" role="search" data-form="search">
+    <input name="q" type="search" placeholder="Search..." value="${esc(q)}" aria-label="Search books by title, author or ISBN" autocomplete="off" enterkeyhint="search">
+    ${pick ? '<input type="hidden" name="add" value="top5">' : ''}
+    <button type="submit" aria-label="Search">${ICON.search}</button>
+  </form>`;
+
+function setTitle(text) {
+  document.title = text ? `${text} · Mae's library` : "Mae's library";
+}
+
+// ---------- home ----------
+async function loadSuggested() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SUGGESTED_KEY) || 'null');
+    if (Array.isArray(saved) && saved.length) return cache(saved);
+  } catch { /* fetch fresh below */ }
+  const results = await Promise.allSettled(SUGGESTED.map((s) => api.findBook(s.title, s.author)));
+  const books = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (books.length === SUGGESTED.length) localStorage.setItem(SUGGESTED_KEY, JSON.stringify(books));
+  return cache(books);
+}
+
+function viewHome(token) {
+  setTitle('');
+  const recent = store.all((e) => e.read).slice(0, 6);
+  const listed = store.all((e) => e.listed).slice(0, 6);
+  cache([...recent, ...listed].map((x) => x.book));
+  const shelf = (title, items, link) => `
+    <section class="shelf">
+      <div class="shelf-head"><h2 class="shelf-title small">${title}</h2><a href="${link}">See all</a></div>
+      <div class="card-row">${items.map((x) => cardHTML(x.book, x.entry)).join('')}</div>
+    </section>`;
+
+  app.innerHTML = `
+    ${banner()}
+    ${searchBar()}
+    <section class="shelf">
+      <h2 class="shelf-title">Suggested</h2>
+      <div class="card-row" id="suggested">${skeletons(6)}</div>
+    </section>
+    ${recent.length ? shelf('Recently read', recent, '#/profile?tab=read') : ''}
+    ${listed.length ? shelf('On My List', listed, '#/profile?tab=list') : ''}`;
+
+  loadSuggested().then((books) => {
+    if (token !== renderToken) return;
+    document.getElementById('suggested').innerHTML = books.length
+      ? books.map((b) => cardHTML(b, store.entry(b.key))).join('')
+      : `<p class="empty">Couldn't reach the library catalog. Check your connection and refresh.</p>`;
+  });
+}
+
+// ---------- search ----------
+async function viewSearch(token, q, pick) {
+  setTitle(q ? `Search: ${q}` : 'Search');
+  app.innerHTML = `
+    ${banner(true)}
+    ${searchBar(q, pick)}
+    ${pick ? '<p class="pick-note">Search for a book, then press “+ Top 5” on it.</p>' : ''}
+    <section class="shelf">
+      <h2 class="shelf-title small">${q ? `Results for “${esc(q)}”` : 'Find a book'}</h2>
+      <div class="card-grid" id="results">${q ? skeletons(12) : '<p class="empty">Search by title, author or ISBN.</p>'}</div>
+    </section>`;
+  if (!q) {
+    app.querySelector('.search input').focus();
+    return;
+  }
+
+  searchAbort?.abort();
+  searchAbort = new AbortController();
+  const results = document.getElementById('results');
+  try {
+    const books = cache(await api.searchBooks(q, { signal: searchAbort.signal }));
+    if (token !== renderToken) return;
+    results.innerHTML = books.length
+      ? books.map((b) => cardHTML(b, store.entry(b.key), { pick })).join('')
+      : `<p class="empty">No books found for “${esc(q)}”. Try a different spelling or the author's name.</p>`;
+  } catch (err) {
+    if (err.name === 'AbortError' || token !== renderToken) return;
+    results.innerHTML = `<p class="empty">The search didn't go through (${esc(err.message)}). Try again in a moment.</p>`;
+  }
+}
+
+// ---------- book page ----------
+function bookActionsHTML(book, e) {
+  const top = store.inTop5(book.key);
+  return `
+    ${statusButtons(book, e)}
+    <button type="button" class="top5-btn${top ? ' is-on' : ''}" data-action="toggle-top5" aria-pressed="${top}">
+      ${top ? '★ In my Top 5' : '+ Add to Top 5'}
+    </button>
+    <div class="rate">
+      <span class="act-label">${e.rating ? 'Your rating' : 'Rate it'}</span>
+      ${starsHTML(e.rating, { interactive: true, size: 'lg', title: book.title })}
+    </div>`;
+}
+
+function logHTML(book, e) {
+  const status = e.read
+    ? `You read this${e.dateRead ? ` on ${formatDate(e.dateRead)}` : ''}${e.rating ? ` and gave it ${ratingText(e.rating).replace(' out of 5', '/5')}` : ''}.`
+    : 'Log it to add it to your reads. Saving also marks it as read.';
+  return `
+    <h2>${e.review ? 'Your review' : 'Log &amp; review'}</h2>
+    <p class="log-status">${status}</p>
+    <form data-form="log">
+      <label class="field">Date read
+        <input type="date" name="dateRead" value="${esc(e.dateRead || store.today())}" max="${store.today()}">
+      </label>
+      <label class="field">Review
+        <textarea name="review" rows="6" maxlength="10000" placeholder="What did you think of ${esc(book.title)}?">${esc(e.review)}</textarea>
+      </label>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">${e.read ? 'Save' : 'Log as read'}</button>
+        ${e.read ? '<button class="btn ghost danger" type="button" data-action="clear-log">Remove from my reads</button>' : ''}
+      </div>
+    </form>`;
+}
+
+async function viewBook(token, key) {
+  setTitle('Book');
+  app.innerHTML = `${banner(true)}<p class="loading">Opening the book…</p>`;
+  let work = workCache.get(key);
+  if (!work) {
+    try {
+      work = await api.getWork(key);
+      workCache.set(key, work);
+    } catch {
+      work = null;
+    }
+  }
+  if (token !== renderToken) return;
+
+  const known = lookup(key);
+  if (!work && !known) {
+    app.innerHTML = `${banner(true)}<p class="empty">We couldn't open that book. Check your connection or <a href="#/search">search again</a>.</p>`;
+    return;
+  }
+  const book = {
+    key,
+    title: known?.title || work.title,
+    authors: known?.authors?.length ? known.authors : work?.authors || [],
+    year: known?.year ?? work?.year ?? null,
+    coverId: known?.coverId ?? work?.coverId ?? null,
+  };
+  bookCache.set(key, book);
+  setTitle(book.title);
+  const e = store.entry(key);
+  const paragraphs = (work?.description || '').split(/\n\s*\n/).filter((p) => p.trim());
+
+  app.innerHTML = `
+    ${banner(true)}
+    <article class="book paper" data-key="${esc(key)}">
+      <div class="book-cover">${coverHTML(book, 'L')}</div>
+      <div class="book-main">
+        <h1 class="book-title">${esc(book.title)}</h1>
+        <p class="book-by">${book.authors.length ? `by <strong>${esc(authorLine(book))}</strong>` : 'Unknown author'}${book.year ? ` · ${book.year}` : ''}</p>
+        <div class="book-actions" data-key="${esc(key)}" data-view="actions">${bookActionsHTML(book, e)}</div>
+        <section class="log" data-key="${esc(key)}" data-view="log">${logHTML(book, e)}</section>
+        ${paragraphs.length || work?.subjects?.length ? `
+          <section class="about">
+            <h2>About the book</h2>
+            ${paragraphs.map((p) => `<p>${esc(p.trim())}</p>`).join('')}
+            ${work?.subjects?.length ? `<div class="tags">${work.subjects.map((s) => `<a class="tag" href="#/search?q=${encodeURIComponent(s)}">${esc(s)}</a>`).join('')}</div>` : ''}
+          </section>` : ''}
+      </div>
+    </article>`;
+}
+
+// ---------- profile ----------
+const TABS = [
+  { id: 'read', label: 'Read', filter: (e) => e.read },
+  { id: 'reviews', label: 'Reviews', filter: (e) => e.read && e.review.trim() },
+  { id: 'list', label: 'My List', filter: (e) => e.listed },
+  { id: 'liked', label: 'Liked', filter: (e) => e.liked },
+];
+
+function diaryRow({ book, entry: e }, showReview) {
+  return `
+    <li class="diary-row paper" data-key="${esc(book.key)}">
+      <a class="diary-cover" href="#/book/${encodeURIComponent(book.key)}" aria-label="${esc(book.title)}">${coverHTML(book, 'M')}</a>
+      <div>
+        <a class="diary-title" href="#/book/${encodeURIComponent(book.key)}">${esc(book.title)}</a>
+        <p class="diary-sub">${esc(authorLine(book))}${book.year ? ` · ${book.year}` : ''}</p>
+        <div class="diary-meta">
+          ${e.rating ? starsHTML(e.rating, { size: 'sm light' }) : '<span>No rating</span>'}
+          ${e.liked ? ICON.heartSmall : ''}
+          ${!showReview && e.review.trim() ? '<span>Reviewed</span>' : ''}
+        </div>
+        ${showReview ? `<p class="diary-review">${esc(e.review)}</p>` : ''}
+      </div>
+      <span class="diary-date">${e.dateRead ? `Read ${formatDate(e.dateRead)}` : ''}</span>
+    </li>`;
+}
+
+function profileHeadHTML(editing) {
+  const p = store.profile();
+  const s = store.stats();
+  const initial = (p.name || 'M').trim().charAt(0).toUpperCase() || 'M';
+  const body = editing
+    ? `<form class="profile-form" data-form="profile">
+        <label class="field">Name <input name="name" value="${esc(p.name)}" maxlength="40" required></label>
+        <label class="field">Bio <textarea name="bio" maxlength="300" placeholder="A line or two about what you love to read">${esc(p.bio)}</textarea></label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">Save profile</button>
+          <button class="btn ghost" type="button" data-action="cancel-profile">Cancel</button>
+        </div>
+      </form>`
+    : `<div class="profile-id">
+        <h1 class="profile-name">${esc(p.name || 'Reader')}</h1>
+        <p class="profile-bio">${p.bio ? esc(p.bio) : 'No bio yet.'}</p>
+        <button class="btn ghost" type="button" data-action="edit-profile">Edit profile</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>${s.read}</b><span>Books read</span></div>
+        <div class="stat"><b>${s.thisYear}</b><span>This year</span></div>
+        <div class="stat"><b>${s.reviews}</b><span>Reviews</span></div>
+      </div>`;
+  return `<div class="avatar" aria-hidden="true">${esc(initial)}</div>${body}`;
+}
+
+function top5HTML() {
+  const books = store.top5();
+  return Array.from({ length: 5 }, (_, i) => {
+    const b = books[i];
+    if (!b) {
+      return `<div class="slot"><span class="rank">${i + 1}</span><a class="slot-empty" href="#/search?add=top5"><div><span>+</span>Add a book</div></a></div>`;
+    }
+    cache([b]);
+    return `
+      <div class="slot" data-key="${esc(b.key)}">
+        <span class="rank">${i + 1}</span>
+        <div class="slot-controls">
+          <button type="button" data-action="top5-left" aria-label="Move ${esc(b.title)} up" ${i === 0 ? 'disabled' : ''}>‹</button>
+          <button type="button" data-action="top5-right" aria-label="Move ${esc(b.title)} down" ${i === books.length - 1 ? 'disabled' : ''}>›</button>
+          <button type="button" data-action="top5-remove" aria-label="Remove ${esc(b.title)} from Top 5">×</button>
+        </div>
+        ${cardHTML(b, store.entry(b.key))}
+      </div>`;
+  }).join('');
+}
+
+function viewProfile(tabId, { editing = false } = {}) {
+  const p = store.profile();
+  setTitle(p.name ? `${p.name}'s profile` : 'Profile');
+  const tab = TABS.find((t) => t.id === tabId) || TABS[0];
+  const items = store.all(tab.filter);
+  cache(items.map((x) => x.book));
+  if (tab.id === 'read') items.sort((a, b) => (b.entry.dateRead || '').localeCompare(a.entry.dateRead || ''));
+
+  let list;
+  if (!items.length) {
+    const hints = {
+      read: 'Books you log as read show up here.',
+      reviews: 'Write a review on any book page and it shows up here.',
+      list: 'Press the My List clock on any book to save it for later.',
+      liked: 'Press the heart on any book to like it.',
+    };
+    list = `<p class="empty">${hints[tab.id]} <a href="#/search">Find a book</a></p>`;
+  } else if (tab.id === 'read' || tab.id === 'reviews') {
+    list = `<ul class="diary">${items.map((x) => diaryRow(x, tab.id === 'reviews')).join('')}</ul>`;
+  } else {
+    list = `<div class="card-grid">${items.map((x) => cardHTML(x.book, x.entry)).join('')}</div>`;
+  }
+
+  app.innerHTML = `
+    ${banner(true)}
+    <section class="profile-head paper">${profileHeadHTML(editing)}</section>
+
+    <section class="shelf" style="margin-top:36px">
+      <h2 class="shelf-title small">Top 5</h2>
+      <div class="top5">${top5HTML()}</div>
+    </section>
+
+    <section class="shelf">
+      <nav class="tabs" aria-label="Your books">
+        ${TABS.map((t) => `<a class="tab" href="#/profile?tab=${t.id}" ${t.id === tab.id ? 'aria-current="page"' : ''}>${t.label}<small>${store.all(t.filter).length}</small></a>`).join('')}
+      </nav>
+      ${list}
+    </section>
+
+    <section class="data-note paper">
+      <span class="muted">Your library is saved in this browser. Download a backup to keep it safe or move it to another device.</span>
+      <span class="form-actions">
+        <button class="btn ghost" type="button" data-action="export">Download backup</button>
+        <label class="btn ghost" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" data-action="import" hidden></label>
+      </span>
+    </section>`;
+
+  if (editing) app.querySelector('.profile-form input')?.focus();
+}
+
+// ---------- keeping the page in sync after a change ----------
+function refresh(key, { log = false } = {}) {
+  if (document.body.dataset.route === 'profile') {
+    render({ keepScroll: true });
+    return;
+  }
+  const book = lookup(key);
+  const e = store.entry(key);
+  document.querySelectorAll(`[data-view][data-key="${CSS.escape(key)}"]`).forEach((el) => {
+    const view = el.dataset.view;
+    if (view === 'card') el.querySelector('.card-panel').innerHTML = cardPanelInner(book, e);
+    if (view === 'actions') el.innerHTML = bookActionsHTML(book, e);
+    if (view === 'log' && log) {
+      // Keep anything typed but not saved yet.
+      const draft = el.querySelector('textarea')?.value;
+      const unsaved = draft !== undefined && draft !== e.review && log !== 'saved';
+      el.innerHTML = logHTML(book, e);
+      if (unsaved) el.querySelector('textarea').value = draft;
+    }
+  });
+}
+
+let toastTimer;
+function toast(message) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+// ---------- actions ----------
+function setRating(key, rating) {
+  const book = lookup(key);
+  if (!book) return;
+  const wasRead = store.entry(key).read;
+  store.updateEntry(book, { rating });
+  toast(rating ? `Rated ${book.title} ${ratingText(rating).replace(' out of 5', '/5')}` : 'Rating removed');
+  if (rating && !wasRead) setTimeout(() => toast(`Logged ${book.title} as read`), 1200);
+  refresh(key, { log: true });
+}
+
+function handleAction(action, el) {
+  const key = el.closest('[data-key]')?.dataset.key;
+  const book = key && lookup(key);
+
+  switch (action) {
+    case 'toggle-read': {
+      const e = store.entry(key);
+      if (e.read && (e.rating || e.review.trim()) &&
+          !confirm(`Unmark “${book.title}” as read? This also removes your rating and review.`)) return;
+      store.updateEntry(book, { read: !e.read });
+      toast(e.read ? 'Removed from your reads' : `Logged ${book.title} as read`);
+      refresh(key, { log: true });
+      break;
+    }
+    case 'toggle-like': {
+      const e = store.entry(key);
+      store.updateEntry(book, { liked: !e.liked });
+      toast(e.liked ? 'Unliked' : `You liked ${book.title}`);
+      refresh(key);
+      break;
+    }
+    case 'toggle-list': {
+      const e = store.entry(key);
+      store.updateEntry(book, { listed: !e.listed });
+      toast(e.listed ? 'Removed from My List' : 'Added to My List');
+      refresh(key);
+      break;
+    }
+    case 'toggle-top5':
+    case 'pick-top5': {
+      if (action === 'toggle-top5' && store.inTop5(key)) {
+        store.removeTop5(key);
+        toast('Removed from your Top 5');
+        refresh(key);
+        break;
+      }
+      const result = store.addTop5(book);
+      if (result === 'full') {
+        toast('Your Top 5 is full. Remove one on your profile first.');
+        break;
+      }
+      toast(result === 'exists' ? 'Already in your Top 5' : `Added ${book.title} to your Top 5`);
+      if (action === 'pick-top5') location.hash = '#/profile';
+      else refresh(key);
+      break;
+    }
+    case 'top5-left': store.moveTop5(key, -1); render({ keepScroll: true }); break;
+    case 'top5-right': store.moveTop5(key, 1); render({ keepScroll: true }); break;
+    case 'top5-remove': store.removeTop5(key); toast('Removed from your Top 5'); render({ keepScroll: true }); break;
+    case 'clear-log': {
+      if (!confirm(`Remove “${book.title}” from your reads? Your rating and review will be deleted.`)) return;
+      store.updateEntry(book, { read: false });
+      toast('Removed from your reads');
+      refresh(key, { log: 'saved' });
+      break;
+    }
+    case 'edit-profile': viewProfile(route().params.get('tab') || 'read', { editing: true }); break;
+    case 'cancel-profile': render({ keepScroll: true }); break;
+    case 'export': {
+      const blob = new Blob([store.exportJSON()], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `maes-library-backup-${store.today()}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      break;
+    }
+  }
+}
+
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-action]');
+  if (el && el.tagName !== 'INPUT') {
+    ev.preventDefault();
+    handleAction(el.dataset.action, el);
+    return;
+  }
+  const stars = ev.target.closest('.stars-input');
+  if (stars) {
+    const key = stars.closest('[data-key]')?.dataset.key;
+    const picked = ratingAt(stars, ev.clientX);
+    setRating(key, picked === Number(stars.dataset.rating) ? 0 : picked);
+  }
+});
+
+// Restore a backup file.
+document.addEventListener('change', async (ev) => {
+  const input = ev.target;
+  if (input.dataset?.action !== 'import' || !input.files?.[0]) return;
+  try {
+    const text = await input.files[0].text();
+    if (!confirm('Replace your current library with this backup?')) return;
+    store.importJSON(text);
+    toast('Backup restored');
+    render({ keepScroll: true });
+  } catch (err) {
+    toast(err.message || "Couldn't read that file");
+  } finally {
+    input.value = '';
+  }
+});
+
+document.addEventListener('submit', (ev) => {
+  const form = ev.target.closest('form[data-form]');
+  if (!form) return;
+  ev.preventDefault();
+  const data = new FormData(form);
+
+  if (form.dataset.form === 'search') {
+    const q = String(data.get('q') || '').trim();
+    const add = data.get('add') ? '&add=top5' : '';
+    if (!q) return form.querySelector('input').focus();
+    const next = `#/search?q=${encodeURIComponent(q)}${add}`;
+    if (location.hash === next) render();
+    else location.hash = next;
+  }
+
+  if (form.dataset.form === 'log') {
+    const key = form.closest('[data-key]').dataset.key;
+    const book = lookup(key);
+    store.updateEntry(book, {
+      read: true,
+      dateRead: String(data.get('dateRead') || '') || store.today(),
+      review: String(data.get('review') || '').trim(),
+    });
+    toast('Saved to your reads');
+    refresh(key, { log: 'saved' });
+  }
+
+  if (form.dataset.form === 'profile') {
+    store.setProfile({
+      name: String(data.get('name') || '').trim() || 'Reader',
+      bio: String(data.get('bio') || '').trim(),
+    });
+    toast('Profile saved');
+    render({ keepScroll: true });
+  }
+});
+
+// ---------- star rating: hover preview, half stars, keyboard ----------
+function ratingAt(el, clientX) {
+  const stars = [...el.querySelectorAll('.star')];
+  for (let i = 0; i < stars.length; i++) {
+    const r = stars[i].getBoundingClientRect();
+    if (clientX <= r.right + 1) return i + (clientX < r.left + r.width / 2 ? 0.5 : 1);
+  }
+  return 5;
+}
+
+document.addEventListener('pointermove', (ev) => {
+  const el = ev.target.closest?.('.stars-input');
+  if (el && ev.pointerType === 'mouse') paintStars(el, ratingAt(el, ev.clientX));
+});
+
+document.addEventListener('pointerout', (ev) => {
+  const el = ev.target.closest?.('.stars-input');
+  if (el && !el.contains(ev.relatedTarget)) paintStars(el, Number(el.dataset.rating));
+});
+
+document.addEventListener('keydown', (ev) => {
+  const el = ev.target.closest?.('.stars-input');
+  if (!el) return;
+  const current = Number(el.dataset.rating);
+  const steps = { ArrowRight: 0.5, ArrowUp: 0.5, ArrowLeft: -0.5, ArrowDown: -0.5 };
+  let next;
+  if (ev.key in steps) next = Math.min(5, Math.max(0, current + steps[ev.key]));
+  else if (ev.key === 'Home' || ev.key === 'Delete' || ev.key === 'Backspace') next = 0;
+  else if (ev.key === 'End') next = 5;
+  else if (/^[0-5]$/.test(ev.key)) next = Number(ev.key);
+  else return;
+  ev.preventDefault();
+  if (next === current) return;
+  const key = el.closest('[data-key]').dataset.key;
+  setRating(key, next);
+  // Keep keyboard focus on the re-rendered stars.
+  document.querySelector(`[data-key="${CSS.escape(key)}"] .stars-input`)?.focus();
+});
+
+// Covers that fail to load fall back to the typeset cover underneath.
+document.addEventListener('error', (ev) => {
+  if (ev.target instanceof HTMLImageElement && ev.target.classList.contains('cover-img')) ev.target.remove();
+}, true);
+
+window.addEventListener('hashchange', () => render());
+render();
