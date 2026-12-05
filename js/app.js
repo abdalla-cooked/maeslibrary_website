@@ -21,6 +21,16 @@ const SUGGESTED = [
   { title: 'Little Women', author: 'Louisa May Alcott' },
 ];
 const SUGGESTED_KEY = 'maeslibrary.suggested.v1';
+// Jenna's own favourites, shown as their own shelf on the home page.
+const JENNA = [
+  { title: 'Frankenstein', author: 'Mary Shelley' },
+  { title: 'Anne of Green Gables', author: 'L. M. Montgomery' },
+  { title: 'What If?', author: 'Randall Munroe' },
+  { title: 'The Lord of the Rings', author: 'J.R.R. Tolkien' },
+  // Open Library lists this graphic novel under its artist, not Tom King.
+  { title: 'Supergirl: Woman of Tomorrow', author: 'Bilquis Evely' },
+];
+const JENNA_KEY = 'maeslibrary.jenna.v1';
 
 function cache(books) {
   books.forEach((b) => bookCache.set(b.key, b));
@@ -93,16 +103,19 @@ function setTitle(text) {
 }
 
 // ---------- home ----------
-async function loadSuggested() {
+// Looks up a fixed list of books once, then keeps them in localStorage.
+async function loadList(list, storageKey) {
   try {
-    const saved = JSON.parse(localStorage.getItem(SUGGESTED_KEY) || 'null');
+    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
     if (Array.isArray(saved) && saved.length) return cache(saved);
   } catch { /* fetch fresh below */ }
-  const results = await Promise.allSettled(SUGGESTED.map((s) => api.findBook(s.title, s.author)));
+  const results = await Promise.allSettled(list.map((s) => api.findBook(s.title, s.author)));
   const books = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
-  if (books.length === SUGGESTED.length) localStorage.setItem(SUGGESTED_KEY, JSON.stringify(books));
+  if (books.length === list.length) localStorage.setItem(storageKey, JSON.stringify(books));
   return cache(books);
 }
+const loadSuggested = () => loadList(SUGGESTED, SUGGESTED_KEY);
+const loadJenna = () => loadList(JENNA, JENNA_KEY);
 
 function viewHome(token) {
   setTitle('');
@@ -122,6 +135,10 @@ function viewHome(token) {
       <h2 class="shelf-title">Suggested</h2>
       <div class="card-row" id="suggested">${skeletons(6)}</div>
     </section>
+    <section class="shelf">
+      <h2 class="shelf-title small">Jenna’s recommendations</h2>
+      <div class="card-row" id="jenna">${skeletons(JENNA.length)}</div>
+    </section>
     <section class="shelf" id="picks-shelf">
       <div class="shelf-head">
         <h2 class="shelf-title small">Picked for you</h2>
@@ -133,12 +150,17 @@ function viewHome(token) {
     ${recent.length ? shelf('Recently read', recent, '#/profile?tab=read') : ''}
     ${listed.length ? shelf('On My List', listed, '#/profile?tab=list') : ''}`;
 
-  loadSuggested().then((books) => {
-    if (token !== renderToken) return;
-    document.getElementById('suggested').innerHTML = books.length
-      ? books.map((b) => cardHTML(b, store.entry(b.key))).join('')
-      : `<p class="empty">Couldn't reach the library catalog. Check your connection and refresh.</p>`;
-    if (hasTaste()) loadPicks(token, books.map((b) => b.key));
+  const fill = (id) => (books) => {
+    if (token === renderToken) {
+      document.getElementById(id).innerHTML = books.length
+        ? books.map((b) => cardHTML(b, store.entry(b.key))).join('')
+        : `<p class="empty">Couldn't reach the library catalog. Check your connection and refresh.</p>`;
+    }
+    return books;
+  };
+  // Each shelf fills as soon as it's ready; "Picked for you" waits for both so it doesn't repeat their books.
+  Promise.all([loadSuggested().then(fill('suggested')), loadJenna().then(fill('jenna'))]).then(([suggested, jenna]) => {
+    if (token === renderToken && hasTaste()) loadPicks(token, [...suggested, ...jenna].map((b) => b.key));
   });
 }
 
