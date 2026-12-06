@@ -813,12 +813,25 @@ body[data-route='search'] .vine { display: none; }
   position: relative;
   width: min(940px, 100%);
   margin: 6px auto 18px;
-  padding: 36px 0 40px;
+  padding: 64px 0 40px;
 }
 .search-frame .search { position: relative; z-index: 5; margin: 0 auto; }
+/* A dove carrying a letter, perched on the bar's top right corner. */
+.search-frame .search::after {
+  content: '';
+  position: absolute;
+  right: -66px;
+  top: -98px;
+  width: 132px;
+  aspect-ratio: 300 / 244;
+  background: url('../assets/dove.png') center / contain no-repeat;
+  filter: drop-shadow(0 3px 4px rgba(60, 50, 30, 0.18));
+  pointer-events: none;
+}
 
 @media (max-width: 760px) {
-  .search-frame { padding: 20px 0 24px; }
+  .search-frame { padding: 44px 0 24px; }
+  .search-frame .search::after { right: -10px; top: -62px; width: 92px; }
 }
 
 /* ---------- filter chips on "Picked for you" ---------- */
