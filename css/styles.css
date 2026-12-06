@@ -216,6 +216,39 @@ main { padding: 6px 16px 96px; outline: none; }
 .ta-title { font-size: 16px; color: var(--ink); }
 .ta-title b { font-weight: 800; }
 .ta-author { font-size: 13px; color: var(--muted); }
+/* Recent searches at the top of the list. */
+.ta-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.search .ta-head .ta-clear {
+  width: auto;
+  height: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--green-dark);
+}
+.search .ta-head .ta-clear:hover { background: #f1f6ed; }
+/* Bigger tap area on touch screens; the negative margin keeps the heading row the same height. */
+@media (pointer: coarse) {
+  .search .ta-head .ta-clear { padding: 9px 12px; margin: -7px -4px; }
+}
+.ta-recent { padding-top: 5px; padding-bottom: 5px; }
+.ta-icon { flex: none; display: grid; place-items: center; width: 30px; color: var(--muted); }
+.ta-icon svg { width: 18px; height: 18px; }
+.ta-last-recent { margin-bottom: 6px; position: relative; }
+.ta-last-recent::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -4px; border-bottom: 1px solid var(--line); }
 .search input::-webkit-search-cancel-button { display: none; }
 .search button {
   display: grid;

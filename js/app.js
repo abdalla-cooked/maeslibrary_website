@@ -5,7 +5,7 @@ import {
   statusButtons, cardHTML, cardPanelInner, skeletons,
 } from './ui.js';
 import { picks, topRated, hasTaste, genresFor, savedGenre, saveGenre, AGES, readerAge } from './recommend.js';
-import { initTypeahead, chosenQuery } from './typeahead.js';
+import { initTypeahead, chosenQuery, rememberSearch } from './typeahead.js';
 import { seasonalList, SEASON_AGES } from './seasons.js';
 
 const app = document.getElementById('app');
@@ -809,6 +809,7 @@ document.addEventListener('submit', (ev) => {
     const q = chosenQuery(form); // the guessed title, if there is one
     const add = data.get('add') ? '&add=top5' : '';
     if (!q) return form.querySelector('input').focus();
+    rememberSearch(q);
     const next = `#/search?q=${encodeURIComponent(q)}${add}`;
     if (location.hash === next) render();
     else location.hash = next;
