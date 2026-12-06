@@ -808,29 +808,17 @@ body[data-route='search'] .vine { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .refresh-btn.is-busy svg { animation: none; } }
 
-/* ---------- flowers framing the search bar on the search page ---------- */
+/* ---------- the search bar on the search page ---------- */
 .search-frame {
   position: relative;
   width: min(940px, 100%);
   margin: 6px auto 18px;
-  padding: 130px 0 150px;
+  padding: 36px 0 40px;
 }
-.search-frame::before,
-.search-frame::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 50%;
-  background: url('../assets/search-flowers.png') left center / contain no-repeat;
-  pointer-events: none;
-}
-.search-frame::before { left: 0; }
-.search-frame::after { right: 0; transform: scaleX(-1); }
 .search-frame .search { position: relative; z-index: 5; margin: 0 auto; }
 
 @media (max-width: 760px) {
-  .search-frame { padding: 90px 0 110px; }
+  .search-frame { padding: 20px 0 24px; }
 }
 
 /* ---------- filter chips on "Picked for you" ---------- */
