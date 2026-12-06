@@ -6,6 +6,7 @@ import {
 } from './ui.js';
 import { picks, topRated, hasTaste, genresFor, savedGenre, saveGenre, AGES, readerAge } from './recommend.js';
 import { initTypeahead, chosenQuery } from './typeahead.js';
+import { seasonalList, SEASON_AGES } from './seasons.js';
 
 const app = document.getElementById('app');
 const bookCache = new Map(); // book details seen this visit, by work key
@@ -116,7 +117,9 @@ async function loadList(list, storageKey) {
     const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
     if (Array.isArray(saved) && saved.length) return cache(saved);
   } catch { /* fetch fresh below */ }
-  const results = await Promise.allSettled(list.map((s) => api.findBook(s.title, s.author)));
+  // A list entry can name a `coverId` when Open Library's default cover is a poor edition.
+  const results = await Promise.allSettled(list.map((s) =>
+    api.findBook(s.title, s.author).then((book) => (s.coverId ? { ...book, coverId: s.coverId } : book))));
   const books = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
   if (books.length === list.length) localStorage.setItem(storageKey, JSON.stringify(books));
   return cache(books);
@@ -138,6 +141,7 @@ function viewHome(token) {
   const recent = store.all((e) => e.read).slice(0, 6);
   const listed = store.all((e) => e.listed).slice(0, 6);
   cache([...recent, ...listed].map((x) => x.book));
+  const season = seasonalList();
   const shelf = (title, items, link) => `
     <section class="shelf">
       <div class="shelf-head"><h2 class="shelf-title small">${title}</h2><a href="${link}">See all</a></div>
@@ -151,6 +155,11 @@ function viewHome(token) {
       <h2 class="shelf-title script">Suggested</h2>
       <p class="shelf-sub" id="suggested-sub"></p>
       <div class="card-row" id="suggested">${skeletons(6)}</div>
+    </section>
+    <section class="shelf season-shelf" data-season="${season.season}">
+      <h2 class="shelf-title small">Books for this season</h2>
+      <p class="shelf-sub">${season.label} reads for ages ${SEASON_AGES}</p>
+      <div class="card-row" id="season">${skeletons(season.list.length)}</div>
     </section>
     <section class="shelf">
       <h2 class="shelf-title small">Jenna’s recommendations</h2>
@@ -176,15 +185,16 @@ function viewHome(token) {
     }
     return books;
   };
-  // Each shelf fills as soon as it's ready; "Picked for you" waits for both so it doesn't repeat their books.
+  // Each shelf fills as soon as it's ready; "Picked for you" waits for the others so it doesn't repeat their books.
   const suggestedShelf = loadSuggested().then(({ books, age }) => {
     if (token === renderToken && age) {
       document.getElementById('suggested-sub').textContent = `Top-rated for ages ${age.label} · new picks every Monday`;
     }
     return fill('suggested')(books);
   });
-  Promise.all([suggestedShelf, loadJenna().then(fill('jenna'))]).then(([suggested, jenna]) => {
-    if (token === renderToken && hasTaste()) loadPicks(token, [...suggested, ...jenna].map((b) => b.key));
+  const seasonShelf = loadList(season.list, season.storageKey).then(fill('season'));
+  Promise.all([suggestedShelf, seasonShelf, loadJenna().then(fill('jenna'))]).then(([suggested, seasonal, jenna]) => {
+    if (token === renderToken && hasTaste()) loadPicks(token, [...suggested, ...seasonal, ...jenna].map((b) => b.key));
   });
 }
 
